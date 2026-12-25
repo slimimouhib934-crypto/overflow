@@ -1,0 +1,6 @@
+{
+  "name": "ORDERFLOW",
+  "description": "Plateforme SaaS intelligente de gestion des commandes, opérations clients et social commerce pour les marques modernes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

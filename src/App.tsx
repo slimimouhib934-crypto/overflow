@@ -1,0 +1,539 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, MotionConfig } from 'motion/react';
+import type {
+  AutomationRule,
+  Conversation,
+  Currency,
+  Customer,
+  ExtractedOrderDraft,
+  InventoryMovement,
+  Locale,
+  NavSection,
+  Order,
+  OrderChannel,
+  OrderStatus,
+  Product,
+  Theme,
+  ToastItem,
+} from './types/domain';
+import { TRANSLATIONS } from './lib/i18n';
+import { generateNextOrderNumber, getLowStockVariants } from './lib/domain';
+import {
+  SEED_AUTOMATIONS,
+  SEED_CONVERSATIONS,
+  SEED_CUSTOMERS,
+  SEED_MOVEMENTS,
+  SEED_ORDERS,
+  SEED_PRODUCTS,
+  SEED_STORES,
+  SEED_TEAM,
+} from './data/seed';
+import { AppShell } from './components/layout/AppShell';
+import { PageTransition } from './components/motion/MotionPrimitives';
+import { ToastStack } from './components/ui/Primitives';
+import { DashboardView } from './features/dashboard/DashboardView';
+import { OrdersView, CreateOrderModal } from './features/orders/OrdersView';
+import { CustomersView } from './features/customers/CustomersView';
+import { ProductsView } from './features/products/ProductsView';
+import { InboxView } from './features/inbox/InboxView';
+import { IntegrationsView } from './features/integrations/IntegrationsView';
+import { AnalyticsView } from './features/analytics/AnalyticsView';
+import { AutomationView } from './features/automation/AutomationView';
+import { TeamView } from './features/team/TeamView';
+import { SettingsView } from './features/settings/SettingsView';
+
+const STORAGE_KEY = 'orderflow_state_v1';
+
+function loadSaved<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed[key] !== undefined ? parsed[key] : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export default function App() {
+  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+  const [locale, setLocale] = useState<Locale>(() => loadSaved<Locale>('locale', 'fr'));
+  const [currency, setCurrency] = useState<Currency>(() => loadSaved<Currency>('currency', 'TND'));
+  const [theme, setTheme] = useState<Theme>(() => loadSaved<Theme>('theme', 'light'));
+
+  const [orders, setOrders] = useState<Order[]>(() => loadSaved<Order[]>('orders', SEED_ORDERS));
+  const [customers, setCustomers] = useState<Customer[]>(() =>
+    loadSaved<Customer[]>('customers', SEED_CUSTOMERS),
+  );
+  const [products, setProducts] = useState<Product[]>(() =>
+    loadSaved<Product[]>('products', SEED_PRODUCTS),
+  );
+  const [movements, setMovements] = useState<InventoryMovement[]>(() =>
+    loadSaved<InventoryMovement[]>('movements', SEED_MOVEMENTS),
+  );
+  const [conversations, setConversations] = useState<Conversation[]>(() =>
+    loadSaved<Conversation[]>('conversations', SEED_CONVERSATIONS),
+  );
+  const [automations, setAutomations] = useState<AutomationRule[]>(() =>
+    loadSaved<AutomationRule[]>('automations', SEED_AUTOMATIONS),
+  );
+
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const t = TRANSLATIONS[locale];
+
+  // Sync theme class & RTL direction on document element
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
+  }, [locale]);
+
+  // Persist workspace state cleanly
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ locale, currency, theme, orders, customers, products, movements, conversations, automations }),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [locale, currency, theme, orders, customers, products, movements, conversations, automations]);
+
+  const notify = (
+    title: string,
+    description?: string,
+    tone: ToastItem['tone'] = 'info',
+  ) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, title, description, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 3800);
+  };
+
+  const pendingOrdersCount = useMemo(
+    () => orders.filter((o) => o.status === 'pending' || o.status === 'confirmed').length,
+    [orders],
+  );
+  const unreadMessagesCount = useMemo(
+    () => conversations.reduce((sum, c) => sum + c.unreadCount, 0),
+    [conversations],
+  );
+  const lowStockCount = useMemo(() => getLowStockVariants(products).length, [products]);
+
+  const handleUpdateOrderStatus = (orderId: string, status: OrderStatus) => {
+    const now = new Date().toISOString();
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              status,
+              updatedAt: now,
+              events: [
+                ...o.events,
+                {
+                  id: `ev-${Date.now()}`,
+                  timestamp: now,
+                  actor: 'Amira Ben Salah',
+                  description: `Statut mis à jour vers « ${t.status[status]} ».`,
+                  type: 'status',
+                },
+              ],
+            }
+          : o,
+      ),
+    );
+    notify('Statut mis à jour', `Commande passée à ${t.status[status]}.`, 'success');
+  };
+
+  const handleBulkUpdateStatus = (orderIds: string[], status: OrderStatus) => {
+    const now = new Date().toISOString();
+    const idSet = new Set(orderIds);
+    setOrders((prev) =>
+      prev.map((o) =>
+        idSet.has(o.id)
+          ? {
+              ...o,
+              status,
+              updatedAt: now,
+              events: [
+                ...o.events,
+                {
+                  id: `ev-${Date.now()}-${o.id}`,
+                  timestamp: now,
+                  actor: 'Amira Ben Salah',
+                  description: `Action groupée : statut passé à « ${t.status[status]} ».`,
+                  type: 'status',
+                },
+              ],
+            }
+          : o,
+      ),
+    );
+    notify(
+      'Mise à jour groupée',
+      `${orderIds.length} commande(s) passée(s) à ${t.status[status]}.`,
+      'success',
+    );
+  };
+
+  const handleAddOrderNote = (orderId: string, note: string) => {
+    const now = new Date().toISOString();
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              updatedAt: now,
+              events: [
+                ...o.events,
+                {
+                  id: `ev-${Date.now()}`,
+                  timestamp: now,
+                  actor: 'Amira Ben Salah',
+                  description: note,
+                  type: 'note',
+                },
+              ],
+            }
+          : o,
+      ),
+    );
+    notify('Note enregistrée', undefined, 'success');
+  };
+
+  const handleAdjustStock = (
+    productId: string,
+    variantId: string,
+    delta: number,
+    reason: string,
+  ) => {
+    const product = products.find((p) => p.id === productId);
+    const variant = product?.variants.find((v) => v.id === variantId);
+    if (!product || !variant) return;
+
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === productId
+          ? {
+              ...p,
+              variants: p.variants.map((v) =>
+                v.id === variantId ? { ...v, stock: Math.max(0, v.stock + delta) } : v,
+              ),
+            }
+          : p,
+      ),
+    );
+
+    const newMv: InventoryMovement = {
+      id: `mv-${Date.now()}`,
+      productId,
+      productTitle: product.title,
+      variantLabel: variant.label,
+      sku: variant.sku,
+      delta,
+      reason: reason === 'restock' ? 'restock' : 'manual_adjustment',
+      note: reason === 'restock' ? 'Réassort manuel' : 'Ajustement inventaire',
+      actor: 'Amira Ben Salah',
+      createdAt: new Date().toISOString(),
+    };
+    setMovements((prev) => [newMv, ...prev]);
+  };
+
+  const handleCreateOrder = (payload: {
+    customerName: string;
+    customerPhone: string;
+    city: string;
+    address: string;
+    channel: OrderChannel;
+    productId: string;
+    variantId: string;
+    quantity: number;
+    shippingFeeTnd: number;
+    notes: string;
+  }) => {
+    const product = products.find((p) => p.id === payload.productId) ?? products[0];
+    const variant =
+      product.variants.find((v) => v.id === payload.variantId) ?? product.variants[0];
+    const now = new Date().toISOString();
+    const orderNumber = generateNextOrderNumber(orders);
+
+    const newOrder: Order = {
+      id: `ord-${Date.now()}`,
+      orderNumber,
+      customerId: `cust-manual-${Date.now()}`,
+      customerName: payload.customerName,
+      customerPhone: payload.customerPhone,
+      channel: payload.channel,
+      status: 'pending',
+      paymentStatus: 'cod',
+      items: [
+        {
+          id: `oi-${Date.now()}`,
+          productId: product.id,
+          variantId: variant.id,
+          title: product.title,
+          variantLabel: variant.label,
+          sku: variant.sku,
+          unitPriceTnd: variant.priceTnd,
+          quantity: payload.quantity,
+        },
+      ],
+      shippingFeeTnd: payload.shippingFeeTnd,
+      city: payload.city,
+      address: payload.address,
+      notes: payload.notes,
+      createdAt: now,
+      updatedAt: now,
+      events: [
+        {
+          id: `ev-${Date.now()}`,
+          timestamp: now,
+          actor: 'Amira Ben Salah',
+          description: `Commande créée manuellement (${t.channel[payload.channel]}).`,
+          type: 'created',
+        },
+      ],
+    };
+
+    setOrders((prev) => [newOrder, ...prev]);
+    handleAdjustStock(product.id, variant.id, -payload.quantity, 'manual_adjustment');
+    notify('Commande créée', `${orderNumber} ajoutée pour ${payload.customerName}.`, 'success');
+    setActiveSection('orders');
+  };
+
+  const handleCreateOrderFromDraft = (draft: ExtractedOrderDraft, channel: OrderChannel) => {
+    const first = draft.items[0];
+    const matchedProduct =
+      products.find((p) =>
+        first ? p.title.toLowerCase().includes(first.productName.toLowerCase()) : false,
+      ) ?? products[0];
+    const matchedVariant = matchedProduct.variants[0];
+    handleCreateOrder({
+      customerName: draft.customerName || 'Client extrait',
+      customerPhone: draft.phone || 'À confirmer',
+      city: draft.city || 'Tunis',
+      address: draft.address || draft.city || 'À confirmer',
+      channel,
+      productId: matchedProduct.id,
+      variantId: matchedVariant.id,
+      quantity: Math.max(1, first?.quantity || 1),
+      shippingFeeTnd: 8,
+      notes: draft.notes || 'Commande créée depuis extraction IA.',
+    });
+  };
+
+  const handleSendMessage = (
+    conversationId: string,
+    body: string,
+    isInternalNote: boolean,
+  ) => {
+    const now = new Date().toISOString();
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === conversationId
+          ? {
+              ...c,
+              unreadCount: 0,
+              lastMessageAt: now,
+              messages: [
+                ...c.messages,
+                {
+                  id: `m-${Date.now()}`,
+                  sender: isInternalNote ? 'internal_note' : 'agent',
+                  authorName: 'Amira Ben Salah',
+                  body,
+                  timestamp: now,
+                },
+              ],
+            }
+          : c,
+      ),
+    );
+  };
+
+  const handleResetDemo = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    setOrders(SEED_ORDERS);
+    setCustomers(SEED_CUSTOMERS);
+    setProducts(SEED_PRODUCTS);
+    setMovements(SEED_MOVEMENTS);
+    setConversations(SEED_CONVERSATIONS);
+    setAutomations(SEED_AUTOMATIONS);
+    notify('Données réinitialisées', 'L’espace de démonstration a été restauré.', 'info');
+  };
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <AppShell
+        activeSection={activeSection}
+        onNavigate={setActiveSection}
+        locale={locale}
+        onLocaleChange={setLocale}
+        currency={currency}
+        onCurrencyChange={setCurrency}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+        t={t}
+        pendingOrdersCount={pendingOrdersCount}
+        unreadMessagesCount={unreadMessagesCount}
+        lowStockCount={lowStockCount}
+        onNewOrder={() => setCreateModalOpen(true)}
+      >
+        <AnimatePresence mode="wait">
+          <PageTransition key={activeSection}>
+            {activeSection === 'dashboard' && (
+              <DashboardView
+                orders={orders}
+                products={products}
+                currency={currency}
+                locale={locale}
+                t={t}
+                onNavigate={setActiveSection}
+                onSelectOrder={(id) => {
+                  setSelectedOrderId(id);
+                  setActiveSection('orders');
+                }}
+              />
+            )}
+
+            {activeSection === 'orders' && (
+              <OrdersView
+                orders={orders}
+                products={products}
+                currency={currency}
+                locale={locale}
+                t={t}
+                selectedOrderId={selectedOrderId}
+                onSelectOrder={setSelectedOrderId}
+                onUpdateStatus={handleUpdateOrderStatus}
+                onBulkUpdateStatus={handleBulkUpdateStatus}
+                onAddNote={handleAddOrderNote}
+                onCreateOrder={handleCreateOrder}
+                createModalOpen={createModalOpen}
+                onOpenCreateModal={() => setCreateModalOpen(true)}
+                onCloseCreateModal={() => setCreateModalOpen(false)}
+                onNotify={notify}
+              />
+            )}
+
+            {activeSection === 'customers' && (
+              <CustomersView
+                customers={customers}
+                orders={orders}
+                currency={currency}
+                locale={locale}
+                t={t}
+                onUpdateCustomerNotes={(id, notes) => {
+                  setCustomers((prev) => prev.map((c) => (c.id === id ? { ...c, notes } : c)));
+                  notify('Note client enregistrée', undefined, 'success');
+                }}
+              />
+            )}
+
+            {activeSection === 'products' && (
+              <ProductsView
+                products={products}
+                movements={movements}
+                currency={currency}
+                locale={locale}
+                t={t}
+                onAdjustStock={handleAdjustStock}
+              />
+            )}
+
+            {activeSection === 'inbox' && (
+              <InboxView
+                conversations={conversations}
+                customers={customers}
+                products={products}
+                currency={currency}
+                locale={locale}
+                t={t}
+                onSendMessage={handleSendMessage}
+                onChangeStatus={(id, status) =>
+                  setConversations((prev) =>
+                    prev.map((c) => (c.id === id ? { ...c, status } : c)),
+                  )
+                }
+                onAssign={(id, assignedTo) =>
+                  setConversations((prev) =>
+                    prev.map((c) => (c.id === id ? { ...c, assignedTo } : c)),
+                  )
+                }
+                onCreateOrderFromDraft={handleCreateOrderFromDraft}
+                onNotify={notify}
+              />
+            )}
+
+            {activeSection === 'integrations' && (
+              <IntegrationsView t={t} onNotify={notify} />
+            )}
+
+            {activeSection === 'analytics' && (
+              <AnalyticsView
+                orders={orders}
+                currency={currency}
+                locale={locale}
+                t={t}
+              />
+            )}
+
+            {activeSection === 'automation' && (
+              <AutomationView
+                rules={automations}
+                t={t}
+                onToggleRule={(id) =>
+                  setAutomations((prev) =>
+                    prev.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)),
+                  )
+                }
+              />
+            )}
+
+            {activeSection === 'team' && <TeamView members={SEED_TEAM} t={t} />}
+
+            {activeSection === 'settings' && (
+              <SettingsView
+                locale={locale}
+                onLocaleChange={setLocale}
+                currency={currency}
+                onCurrencyChange={setCurrency}
+                theme={theme}
+                onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+                stores={SEED_STORES}
+                t={t}
+                onResetDemoData={handleResetDemo}
+              />
+            )}
+          </PageTransition>
+        </AnimatePresence>
+      </AppShell>
+
+      {/* Allow opening New Order modal from any screen */}
+      {activeSection !== 'orders' && (
+        <CreateOrderModal
+          open={createModalOpen}
+          onClose={() => setCreateModalOpen(false)}
+          products={products}
+          currency={currency}
+          locale={locale}
+          onSubmit={handleCreateOrder}
+        />
+      )}
+
+      <ToastStack
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((item) => item.id !== id))}
+      />
+    </MotionConfig>
+  );
+}
