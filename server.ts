@@ -73,23 +73,89 @@ function readScopeIds(req: Request): { orgId: string; storeId: string } {
       ? req.query['orgId']
       : typeof req.body?.orgId === 'string'
       ? req.body.orgId
-      : 'maison-tunis';
+      : '';
   const rawStore =
     typeof req.query['storeId'] === 'string'
       ? req.query['storeId']
       : typeof req.body?.storeId === 'string'
       ? req.body.storeId
-      : 'store-tunis';
+      : '';
   return {
-    orgId: rawOrg.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'maison-tunis',
-    storeId: rawStore.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'store-tunis',
+    orgId: rawOrg.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64),
+    storeId: rawStore.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64),
   };
+}
+
+const SUPABASE_API_URL = (
+  process.env['SUPABASE_URL'] ||
+  process.env['VITE_SUPABASE_URL'] ||
+  'https://slldytfrvggutflvrsbh.supabase.co'
+).replace(/\/+$/, '');
+const SUPABASE_PUBLIC_KEY = (
+  process.env['SUPABASE_ANON_KEY'] ||
+  process.env['VITE_SUPABASE_ANON_KEY'] ||
+  'sb_publishable_zKEoXeOWeNDjRuqSnP8IUw_PwoLLo_A'
+).trim();
+
+async function requireWorkspaceAuth(req: Request, res: Response, next: () => void) {
+  const authorization = req.get('authorization') || '';
+  if (!/^Bearer\s+\S+$/i.test(authorization)) {
+    return res.status(401).json({ error: 'authentication_required', message: 'Connectez-vous pour continuer.' });
+  }
+
+  const { orgId, storeId } = readScopeIds(req);
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!uuidPattern.test(orgId) || !uuidPattern.test(storeId)) {
+    return res.status(400).json({ error: 'invalid_workspace_scope', message: 'Espace de travail invalide.' });
+  }
+
+  try {
+    const headers = { apikey: SUPABASE_PUBLIC_KEY, Authorization: authorization };
+    const userResponse = await fetch(`${SUPABASE_API_URL}/auth/v1/user`, { headers });
+    if (!userResponse.ok) {
+      return res.status(401).json({ error: 'invalid_session', message: 'Session invalide ou expirée.' });
+    }
+    const user = (await userResponse.json()) as { id?: string };
+    if (!user.id) {
+      return res.status(401).json({ error: 'invalid_session', message: 'Session invalide ou expirée.' });
+    }
+
+    const membershipUrl = new URL(`${SUPABASE_API_URL}/rest/v1/organization_members`);
+    membershipUrl.searchParams.set('select', 'organization_id');
+    membershipUrl.searchParams.set('organization_id', `eq.${orgId}`);
+    membershipUrl.searchParams.set('user_id', `eq.${user.id}`);
+    const membershipResponse = await fetch(membershipUrl, { headers });
+    if (!membershipResponse.ok) {
+      return res.status(503).json({ error: 'workspace_verification_unavailable' });
+    }
+    const memberships = (await membershipResponse.json()) as Array<{ organization_id: string }>;
+    if (!memberships.some((membership) => membership.organization_id === orgId)) {
+      return res.status(403).json({ error: 'workspace_access_denied', message: 'Accès refusé à cet espace de travail.' });
+    }
+
+    const storeUrl = new URL(`${SUPABASE_API_URL}/rest/v1/stores`);
+    storeUrl.searchParams.set('select', 'id');
+    storeUrl.searchParams.set('id', `eq.${storeId}`);
+    storeUrl.searchParams.set('organization_id', `eq.${orgId}`);
+    const storeResponse = await fetch(storeUrl, { headers });
+    if (!storeResponse.ok) {
+      return res.status(503).json({ error: 'store_verification_unavailable' });
+    }
+    const stores = (await storeResponse.json()) as Array<{ id: string }>;
+    if (!stores.some((store) => store.id === storeId)) {
+      return res.status(403).json({ error: 'store_access_denied', message: 'المتجر لا ينتمي إلى مساحة العمل الحالية.' });
+    }
+
+    next();
+  } catch {
+    return res.status(503).json({ error: 'authentication_service_unavailable', message: 'تعذر التحقق من الجلسة حاليًا.' });
+  }
 }
 
 // ---------------------------------------------------------------------------
 // 1. Unified Integrations Status (strictly honest; never simulates auth)
 // ---------------------------------------------------------------------------
-app.get('/api/integrations/status', (req: Request, res: Response) => {
+app.get('/api/integrations/status', requireWorkspaceAuth, (req: Request, res: Response) => {
   const origin = getAppOrigin(req);
   const { orgId, storeId } = readScopeIds(req);
   const ig = instagramService.getStatus(orgId, storeId);
@@ -148,7 +214,7 @@ app.get('/api/integrations/status', (req: Request, res: Response) => {
 // ---------------------------------------------------------------------------
 // 2. Instagram API with Instagram Login — Dedicated Endpoints
 // ---------------------------------------------------------------------------
-app.get('/api/integrations/instagram/status', (req: Request, res: Response) => {
+app.get('/api/integrations/instagram/status', requireWorkspaceAuth, (req: Request, res: Response) => {
   const { orgId, storeId } = readScopeIds(req);
   res.json(instagramService.getStatus(orgId, storeId));
 });
@@ -217,7 +283,7 @@ app.get(
   },
 );
 
-app.post('/api/integrations/instagram/sync', async (req: Request, res: Response) => {
+app.post('/api/integrations/instagram/sync', requireWorkspaceAuth, async (req: Request, res: Response) => {
   if (!isAllowedOrigin(req)) {
     return res.status(403).json({ error: 'forbidden_origin', message: 'Origine non autorisée.' });
   }
@@ -226,7 +292,7 @@ app.post('/api/integrations/instagram/sync', async (req: Request, res: Response)
   res.json(updated);
 });
 
-app.post('/api/integrations/instagram/disconnect', (req: Request, res: Response) => {
+app.post('/api/integrations/instagram/disconnect', requireWorkspaceAuth, (req: Request, res: Response) => {
   if (!isAllowedOrigin(req)) {
     return res.status(403).json({ error: 'forbidden_origin', message: 'Origine non autorisée.' });
   }
@@ -287,7 +353,7 @@ const aiClient = process.env['GEMINI_API_KEY']
     })
   : null;
 
-app.post('/api/ai/extract-order', async (req: Request, res: Response) => {
+app.post('/api/ai/extract-order', requireWorkspaceAuth, async (req: Request, res: Response) => {
   const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : '';
   const catalogNames = Array.isArray(req.body?.catalogNames)
     ? req.body.catalogNames.filter((x: unknown): x is string => typeof x === 'string').slice(0, 30)

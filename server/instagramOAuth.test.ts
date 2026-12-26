@@ -68,7 +68,7 @@ test('1. missing credentials report CONFIGURATION_REQUIRED and block initiation'
   const status = svc.getStatus('org-1', 'store-1');
   assert.equal(status.state, 'CONFIGURATION_REQUIRED');
   assert.equal(status.configured, false);
-  assert.equal(status.missingEnvVars.length, 4);
+  assert.equal(status.missingEnvVars.length, 5);
   assert.ok(status.permissions.every((p) => p.status === 'not_configured'));
 
   const init = svc.initiateOAuth('org-1', 'store-1');
