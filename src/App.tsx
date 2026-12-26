@@ -601,8 +601,8 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
 export default function App() {
   return (
     <AuthGate>
-      {({ userId, organizationId }) => (
-        <OrderFlowWorkspace userId={userId} organizationId={organizationId} />
+      {({ userId, organizationId, storeId }) => (
+        <OrderFlowWorkspace userId={userId} organizationId={organizationId} storeId={storeId} />
       )}
     </AuthGate>
   );
