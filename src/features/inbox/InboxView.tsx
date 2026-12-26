@@ -100,7 +100,7 @@ export function InboxView({
           Authorization: `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({
-          organizationId,
+          orgId: organizationId,
           storeId,
           transcript,
           catalogNames: products.map((p) => p.title),
