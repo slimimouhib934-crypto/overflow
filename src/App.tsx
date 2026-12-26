@@ -17,6 +17,8 @@ import type {
   ToastItem,
 } from './types/domain';
 import { TRANSLATIONS } from './lib/i18n';
+import { AuthGate } from './components/auth/AuthGate';
+import { supabase } from './lib/supabase';
 import { generateNextOrderNumber, getLowStockVariants } from './lib/domain';
 import {
   SEED_AUTOMATIONS,
@@ -44,9 +46,9 @@ import { SettingsView } from './features/settings/SettingsView';
 
 const STORAGE_KEY = 'orderflow_state_v1';
 
-function loadSaved<T>(key: string, fallback: T): T {
+function loadSaved<T>(key: string, fallback: T, userId: string): T {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(`${STORAGE_KEY}:${userId}`);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
     return parsed[key] !== undefined ? parsed[key] : fallback;
@@ -55,32 +57,33 @@ function loadSaved<T>(key: string, fallback: T): T {
   }
 }
 
-export default function App() {
+function OrderFlowWorkspace({ userId, organizationId }: { userId: string; organizationId: string }) {
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
-  const [locale, setLocale] = useState<Locale>(() => loadSaved<Locale>('locale', 'fr'));
-  const [currency, setCurrency] = useState<Currency>(() => loadSaved<Currency>('currency', 'TND'));
-  const [theme, setTheme] = useState<Theme>(() => loadSaved<Theme>('theme', 'light'));
+  const [locale, setLocale] = useState<Locale>(() => loadSaved<Locale>('locale', 'fr', userId));
+  const [currency, setCurrency] = useState<Currency>(() => loadSaved<Currency>('currency', 'TND', userId));
+  const [theme, setTheme] = useState<Theme>(() => loadSaved<Theme>('theme', 'light', userId));
 
-  const [orders, setOrders] = useState<Order[]>(() => loadSaved<Order[]>('orders', SEED_ORDERS));
+  const [orders, setOrders] = useState<Order[]>(() => loadSaved<Order[]>('orders', SEED_ORDERS, userId));
   const [customers, setCustomers] = useState<Customer[]>(() =>
-    loadSaved<Customer[]>('customers', SEED_CUSTOMERS),
+    loadSaved<Customer[]>('customers', SEED_CUSTOMERS, userId),
   );
   const [products, setProducts] = useState<Product[]>(() =>
-    loadSaved<Product[]>('products', SEED_PRODUCTS),
+    loadSaved<Product[]>('products', SEED_PRODUCTS, userId),
   );
   const [movements, setMovements] = useState<InventoryMovement[]>(() =>
-    loadSaved<InventoryMovement[]>('movements', SEED_MOVEMENTS),
+    loadSaved<InventoryMovement[]>('movements', SEED_MOVEMENTS, userId),
   );
   const [conversations, setConversations] = useState<Conversation[]>(() =>
-    loadSaved<Conversation[]>('conversations', SEED_CONVERSATIONS),
+    loadSaved<Conversation[]>('conversations', SEED_CONVERSATIONS, userId),
   );
   const [automations, setAutomations] = useState<AutomationRule[]>(() =>
-    loadSaved<AutomationRule[]>('automations', SEED_AUTOMATIONS),
+    loadSaved<AutomationRule[]>('automations', SEED_AUTOMATIONS, userId),
   );
 
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [cloudReady, setCloudReady] = useState(false);
 
   const t = TRANSLATIONS[locale];
 
@@ -98,13 +101,69 @@ export default function App() {
   useEffect(() => {
     try {
       localStorage.setItem(
-        STORAGE_KEY,
+        `${STORAGE_KEY}:${userId}`,
         JSON.stringify({ locale, currency, theme, orders, customers, products, movements, conversations, automations }),
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [locale, currency, theme, orders, customers, products, movements, conversations, automations]);
+  }, [locale, currency, theme, orders, customers, products, movements, conversations, automations, userId]);
+
+  // Load the signed-in user's cloud snapshot before syncing any local edits.
+  useEffect(() => {
+    let active = true;
+    setCloudReady(false);
+    const loadCloudWorkspace = async () => {
+      const { data, error } = await supabase
+        .from('workspace_snapshots')
+        .select('payload')
+        .eq('organization_id', organizationId)
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (!active) return;
+      if (error) {
+        console.error('OrderFlow cloud workspace load failed:', error.message);
+        setCloudReady(true);
+        return;
+      }
+
+      const payload = data?.payload as Record<string, unknown> | null;
+      if (payload) {
+        if (payload.locale === 'fr' || payload.locale === 'en' || payload.locale === 'ar') setLocale(payload.locale);
+        if (payload.currency === 'TND' || payload.currency === 'EUR' || payload.currency === 'USD' || payload.currency === 'MAD') setCurrency(payload.currency);
+        if (payload.theme === 'light' || payload.theme === 'dark') setTheme(payload.theme);
+        if (Array.isArray(payload.orders)) setOrders(payload.orders as Order[]);
+        if (Array.isArray(payload.customers)) setCustomers(payload.customers as Customer[]);
+        if (Array.isArray(payload.products)) setProducts(payload.products as Product[]);
+        if (Array.isArray(payload.movements)) setMovements(payload.movements as InventoryMovement[]);
+        if (Array.isArray(payload.conversations)) setConversations(payload.conversations as Conversation[]);
+        if (Array.isArray(payload.automations)) setAutomations(payload.automations as AutomationRule[]);
+      }
+      setCloudReady(true);
+    };
+
+    void loadCloudWorkspace();
+    return () => { active = false; };
+  }, [userId, organizationId]);
+
+  // Debounced, RLS-protected cloud persistence. A failed sync never blocks the UI.
+  useEffect(() => {
+    if (!cloudReady) return;
+    const payload = { locale, currency, theme, orders, customers, products, movements, conversations, automations };
+    const timer = window.setTimeout(async () => {
+      const { error } = await supabase
+        .from('workspace_snapshots')
+        .upsert({
+          organization_id: organizationId,
+          user_id: userId,
+          payload,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'organization_id,user_id' });
+      if (error) console.error('OrderFlow cloud workspace save failed:', error.message);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [cloudReady, organizationId, userId, locale, currency, theme, orders, customers, products, movements, conversations, automations]);
 
   const notify = (
     title: string,
@@ -361,7 +420,7 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(`${STORAGE_KEY}:${userId}`);
     setOrders(SEED_ORDERS);
     setCustomers(SEED_CUSTOMERS);
     setProducts(SEED_PRODUCTS);
@@ -535,5 +594,16 @@ export default function App() {
         onDismiss={(id) => setToasts((prev) => prev.filter((item) => item.id !== id))}
       />
     </MotionConfig>
+  );
+}
+
+
+export default function App() {
+  return (
+    <AuthGate>
+      {({ userId, organizationId }) => (
+        <OrderFlowWorkspace userId={userId} organizationId={organizationId} />
+      )}
+    </AuthGate>
   );
 }
