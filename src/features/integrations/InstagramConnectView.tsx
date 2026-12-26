@@ -544,6 +544,7 @@ export function InstagramConnectView({ onBack, onNotify, organizationId, storeId
               'INSTAGRAM_APP_SECRET',
               'INSTAGRAM_REDIRECT_URI',
               'INSTAGRAM_WEBHOOK_VERIFY_TOKEN',
+              'INSTAGRAM_TOKEN_ENCRYPTION_KEY',
             ].map((envName) => {
               const isMissing = data?.missingEnvVars.includes(envName) ?? true;
               return (
