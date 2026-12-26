@@ -31,6 +31,7 @@ export const INSTAGRAM_REQUIRED_ENV_VARS = [
   'INSTAGRAM_APP_SECRET',
   'INSTAGRAM_REDIRECT_URI',
   'INSTAGRAM_WEBHOOK_VERIFY_TOKEN',
+  'INSTAGRAM_TOKEN_ENCRYPTION_KEY',
 ] as const;
 
 export const INSTAGRAM_API_VERSION = 'v27.0';
@@ -138,14 +139,10 @@ export interface PublicInstagramStatus {
 // Authenticated Server-Side Token Vault (AES-256-GCM)
 // ---------------------------------------------------------------------------
 function deriveEncryptionKey(secretSeed?: string): Buffer {
-  if (secretSeed && secretSeed.trim().length > 0) {
-    return crypto.createHash('sha256').update(secretSeed.trim(), 'utf8').digest();
+  if (!secretSeed || secretSeed.trim().length === 0) {
+    throw new Error('INSTAGRAM_TOKEN_ENCRYPTION_KEY is required; refusing to use an ephemeral encryption key.');
   }
-  const g = globalThis as typeof globalThis & { __orderflowIgEphemeralKey?: Buffer };
-  if (!g.__orderflowIgEphemeralKey) {
-    g.__orderflowIgEphemeralKey = crypto.randomBytes(32);
-  }
-  return g.__orderflowIgEphemeralKey;
+  return crypto.createHash('sha256').update(secretSeed.trim(), 'utf8').digest();
 }
 
 export function encryptToken(plaintext: string, keySeed?: string): EncryptedTokenEnvelope {
@@ -197,12 +194,14 @@ export function readInstagramConfig(
   const appSecret = (env['INSTAGRAM_APP_SECRET'] || '').trim();
   const explicitRedirect = (env['INSTAGRAM_REDIRECT_URI'] || '').trim();
   const webhookVerifyToken = (env['INSTAGRAM_WEBHOOK_VERIFY_TOKEN'] || '').trim();
+  const tokenEncryptionKey = (env['INSTAGRAM_TOKEN_ENCRYPTION_KEY'] || '').trim();
 
   const missingEnvVars: string[] = [];
   if (!appId) missingEnvVars.push('INSTAGRAM_APP_ID');
   if (!appSecret) missingEnvVars.push('INSTAGRAM_APP_SECRET');
   if (!explicitRedirect) missingEnvVars.push('INSTAGRAM_REDIRECT_URI');
   if (!webhookVerifyToken) missingEnvVars.push('INSTAGRAM_WEBHOOK_VERIFY_TOKEN');
+  if (!tokenEncryptionKey) missingEnvVars.push('INSTAGRAM_TOKEN_ENCRYPTION_KEY');
 
   return {
     appId,
@@ -211,7 +210,7 @@ export function readInstagramConfig(
     webhookVerifyToken,
     webhookUrl: `${appUrl}/api/integrations/instagram/webhook`,
     missingEnvVars,
-    configured: Boolean(appId && appSecret && explicitRedirect && webhookVerifyToken),
+    configured: Boolean(appId && appSecret && explicitRedirect && webhookVerifyToken && tokenEncryptionKey),
   };
 }
 
