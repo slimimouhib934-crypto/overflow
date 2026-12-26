@@ -153,7 +153,7 @@ export function AuthGate({ children }: AuthGateProps) {
     );
   }
 
-  if (session && !organizationId) {
+  if (session && (!organizationId || !storeId)) {
     return (
       <div className="min-h-screen grid place-items-center bg-[#f7f8fc] p-6">
         <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-xl shadow-slate-200/60">
