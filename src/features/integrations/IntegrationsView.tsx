@@ -53,6 +53,8 @@ export function IntegrationsView({ t, onNotify, organizationId, storeId }: Integ
           fetchStatus();
         }}
         onNotify={onNotify}
+        organizationId={organizationId}
+        storeId={storeId}
       />
     );
   }
