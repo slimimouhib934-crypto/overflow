@@ -530,6 +530,8 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
                 }
                 onCreateOrderFromDraft={handleCreateOrderFromDraft}
                 onNotify={notify}
+                organizationId={organizationId}
+                storeId={storeId}
               />
             )}
 
