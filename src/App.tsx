@@ -123,8 +123,8 @@ function OrderFlowWorkspace({ userId, organizationId }: { userId: string; organi
 
       if (!active) return;
       if (error) {
+        // Fail closed: never overwrite a cloud snapshot when its read failed.
         console.error('OrderFlow cloud workspace load failed:', error.message);
-        setCloudReady(true);
         return;
       }
 
