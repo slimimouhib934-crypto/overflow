@@ -5,12 +5,13 @@ import { ArrowRight, Loader2, LockKeyhole, Mail, ShieldCheck, Sparkles } from 'l
 import { supabase } from '../../lib/supabase';
 
 type AuthGateProps = {
-  children: (context: { userId: string; organizationId: string }) => ReactNode;
+  children: (context: { userId: string; organizationId: string; storeId: string }) => ReactNode;
 };
 
 export function AuthGate({ children }: AuthGateProps) {
   const [session, setSession] = useState<Session | null>(null);
   const [organizationId, setOrganizationId] = useState<string | null>(null);
+  const [storeId, setStoreId] = useState<string | null>(null);
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,7 +32,7 @@ export function AuthGate({ children }: AuthGateProps) {
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
-      if (!nextSession) setOrganizationId(null);
+      if (!nextSession) { setOrganizationId(null); setStoreId(null); }
     });
     return () => {
       mounted = false;
@@ -42,6 +43,7 @@ export function AuthGate({ children }: AuthGateProps) {
   useEffect(() => {
     if (!session?.user.id) {
       setOrganizationId(null);
+      setStoreId(null);
       return;
     }
     let active = true;
@@ -57,10 +59,21 @@ export function AuthGate({ children }: AuthGateProps) {
           .maybeSingle();
         if (!active) return;
         if (data?.organization_id) {
-          setOrganizationId(data.organization_id);
-          setError('');
-          setLoading(false);
-          return;
+          const { data: store, error: storeError } = await supabase
+            .from('stores')
+            .select('id')
+            .eq('organization_id', data.organization_id)
+            .limit(1)
+            .maybeSingle();
+          if (!active) return;
+          if (store?.id) {
+            setOrganizationId(data.organization_id);
+            setStoreId(store.id);
+            setError('');
+            setLoading(false);
+            return;
+          }
+          lastError = storeError?.message ?? 'لم يتم إنشاء متجر افتراضي لهذا الحساب.';
         }
         lastError = membershipError?.message ?? 'لم يتم إنشاء مساحة العمل بعد.';
         await new Promise((resolve) => window.setTimeout(resolve, 350));
@@ -122,7 +135,7 @@ export function AuthGate({ children }: AuthGateProps) {
     );
   }
 
-  if (session && organizationId) {
+  if (session && organizationId && storeId) {
     return (
       <div className="min-h-screen">
         <div className="fixed right-4 top-3 z-[100] flex items-center gap-3 rounded-full border border-slate-200 bg-white/95 px-3 py-2 text-xs shadow-sm backdrop-blur">
@@ -135,7 +148,7 @@ export function AuthGate({ children }: AuthGateProps) {
             تسجيل الخروج
           </button>
         </div>
-        {children({ userId: session.user.id, organizationId })}
+        {children({ userId: session.user.id, organizationId, storeId })}
       </div>
     );
   }
