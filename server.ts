@@ -353,7 +353,7 @@ const aiClient = process.env['GEMINI_API_KEY']
     })
   : null;
 
-app.post('/api/ai/extract-order', async (req: Request, res: Response) => {
+app.post('/api/ai/extract-order', requireWorkspaceAuth, async (req: Request, res: Response) => {
   const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : '';
   const catalogNames = Array.isArray(req.body?.catalogNames)
     ? req.body.catalogNames.filter((x: unknown): x is string => typeof x === 'string').slice(0, 30)
