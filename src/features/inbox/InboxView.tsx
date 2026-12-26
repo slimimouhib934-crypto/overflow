@@ -12,6 +12,7 @@ import type {
 import type { Translations } from '../../lib/i18n';
 import { formatShortDate } from '../../lib/domain';
 import { Button, SurfaceCard } from '../../components/ui/Primitives';
+import { supabase } from '../../lib/supabase';
 
 interface InboxViewProps {
   conversations: Conversation[];
@@ -25,6 +26,8 @@ interface InboxViewProps {
   onAssign: (conversationId: string, assignee: string) => void;
   onCreateOrderFromDraft: (draft: ExtractedOrderDraft, channel: OrderChannel) => void;
   onNotify: (title: string, description?: string, tone?: 'success' | 'info' | 'warning' | 'danger') => void;
+  organizationId: string;
+  storeId: string;
 }
 
 export function InboxView({
@@ -86,10 +89,17 @@ export function InboxView({
       .join('\n');
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Session expirée. Reconnectez-vous.');
       const response = await fetch('/api/ai/extract-order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
         body: JSON.stringify({
+          organizationId,
+          storeId,
           transcript,
           catalogNames: products.map((p) => p.title),
         }),
