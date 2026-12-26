@@ -90,7 +90,7 @@ const SUPABASE_API_URL = (
   process.env['SUPABASE_URL'] ||
   process.env['VITE_SUPABASE_URL'] ||
   'https://slldytfrvggutflvrsbh.supabase.co'
-).replace(/\\/+$/, '');
+).replace(/\/+$/, '');
 const SUPABASE_PUBLIC_KEY = (
   process.env['SUPABASE_ANON_KEY'] ||
   process.env['VITE_SUPABASE_ANON_KEY'] ||
@@ -99,7 +99,7 @@ const SUPABASE_PUBLIC_KEY = (
 
 async function requireWorkspaceAuth(req: Request, res: Response, next: () => void) {
   const authorization = req.get('authorization') || '';
-  if (!/^Bearer\\s+\\S+$/i.test(authorization)) {
+  if (!/^Bearer\s+\S+$/i.test(authorization)) {
     return res.status(401).json({ error: 'authentication_required', message: 'Connectez-vous pour continuer.' });
   }
 
