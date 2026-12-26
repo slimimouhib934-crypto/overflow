@@ -21,10 +21,13 @@ import type {
 } from '../../types/domain';
 import { formatShortDate } from '../../lib/domain';
 import { Button, Modal, SurfaceCard } from '../../components/ui/Primitives';
+import { supabase } from '../../lib/supabase';
 
 interface InstagramConnectViewProps {
   onBack: () => void;
   onNotify: (title: string, description?: string, tone?: 'success' | 'info' | 'warning' | 'danger') => void;
+  organizationId: string;
+  storeId: string;
 }
 
 const STATE_META: Record<
@@ -119,7 +122,7 @@ const PERM_STATUS_DISPLAY: Record<
   },
 };
 
-export function InstagramConnectView({ onBack, onNotify }: InstagramConnectViewProps) {
+export function InstagramConnectView({ onBack, onNotify, organizationId, storeId }: InstagramConnectViewProps) {
   const [data, setData] = useState<InstagramConnectStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -142,8 +145,12 @@ export function InstagramConnectView({ onBack, onNotify }: InstagramConnectViewP
   const loadStatus = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/integrations/instagram/status', {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Session expirée. Reconnectez-vous.');
+      const params = new URLSearchParams({ orgId: organizationId, storeId });
+      const res = await fetch(`/api/integrations/instagram/status?${params.toString()}`, {
         credentials: 'include',
+        headers: { Authorization: `Bearer ${session.access_token}` },
       });
       if (!res.ok) throw new Error('Impossible de charger l’état Instagram.');
       const payload: InstagramConnectStatus = await res.json();
@@ -207,11 +214,16 @@ export function InstagramConnectView({ onBack, onNotify }: InstagramConnectViewP
     setLocalConnecting(true);
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Session expirée. Reconnectez-vous.');
       const res = await fetch('/api/integrations/instagram/initiate', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgId: data.organizationId, storeId: data.storeId }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ orgId: organizationId, storeId }),
       });
       const payload = await res.json();
       if (!res.ok || !payload.authorizationUrl) {
@@ -254,11 +266,16 @@ export function InstagramConnectView({ onBack, onNotify }: InstagramConnectViewP
     setSyncing(true);
     setActionError(null);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Session expirée. Reconnectez-vous.');
       const res = await fetch('/api/integrations/instagram/sync', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgId: data.organizationId, storeId: data.storeId }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ orgId: organizationId, storeId }),
       });
       const payload: InstagramConnectStatus = await res.json();
       setData(payload);
@@ -278,11 +295,16 @@ export function InstagramConnectView({ onBack, onNotify }: InstagramConnectViewP
     if (!data) return;
     setDisconnecting(true);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Session expirée. Reconnectez-vous.');
       const res = await fetch('/api/integrations/instagram/disconnect', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgId: data.organizationId, storeId: data.storeId }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ orgId: organizationId, storeId }),
       });
       const payload: InstagramConnectStatus = await res.json();
       setData(payload);
