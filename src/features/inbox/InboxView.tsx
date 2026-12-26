@@ -41,6 +41,8 @@ export function InboxView({
   onAssign,
   onCreateOrderFromDraft,
   onNotify,
+  organizationId,
+  storeId,
 }: InboxViewProps) {
   const [channelFilter, setChannelFilter] = useState<'all' | 'instagram' | 'whatsapp' | 'website'>('all');
   const [selectedId, setSelectedId] = useState(conversations[0]?.id ?? '');
