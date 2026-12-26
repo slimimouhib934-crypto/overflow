@@ -1,27 +1,36 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, AlertCircle, Shield, RefreshCw } from 'lucide-react';
 import type { IntegrationStatusPayload } from '../../types/domain';
 import type { Translations } from '../../lib/i18n';
 import { Button, Drawer, SurfaceCard } from '../../components/ui/Primitives';
 import { InstagramConnectView } from './InstagramConnectView';
+import { supabase } from '../../lib/supabase';
 
 interface IntegrationsViewProps {
   t: Translations;
   onNotify: (title: string, description?: string, tone?: 'success' | 'info' | 'warning' | 'danger') => void;
+  organizationId: string;
+  storeId: string;
 }
 
-export function IntegrationsView({ t, onNotify }: IntegrationsViewProps) {
+export function IntegrationsView({ t, onNotify, organizationId, storeId }: IntegrationsViewProps) {
   const [activeSubView, setActiveSubView] = useState<'overview' | 'instagram'>('overview');
   const [status, setStatus] = useState<IntegrationStatusPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [setupDrawer, setSetupDrawer] = useState<'whatsapp' | 'api' | null>(null);
 
-  const fetchStatus = async () => {
+  const fetchStatus = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch('/api/integrations/status', { credentials: 'include' });
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Session expirée. Reconnectez-vous.');
+      const params = new URLSearchParams({ orgId: organizationId, storeId });
+      const res = await fetch(`/api/integrations/status?${params.toString()}`, {
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
       if (!res.ok) throw new Error('Impossible de vérifier l’état des intégrations.');
       const data: IntegrationStatusPayload = await res.json();
       setStatus(data);
@@ -30,11 +39,11 @@ export function IntegrationsView({ t, onNotify }: IntegrationsViewProps) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [organizationId, storeId]);
 
   useEffect(() => {
-    fetchStatus();
-  }, []);
+    void fetchStatus();
+  }, [fetchStatus]);
 
   if (activeSubView === 'instagram') {
     return (
