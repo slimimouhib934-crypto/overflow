@@ -57,7 +57,7 @@ function loadSaved<T>(key: string, fallback: T, userId: string): T {
   }
 }
 
-function OrderFlowWorkspace({ userId, organizationId }: { userId: string; organizationId: string }) {
+function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: string; organizationId: string; storeId: string }) {
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
   const [locale, setLocale] = useState<Locale>(() => loadSaved<Locale>('locale', 'fr', userId));
   const [currency, setCurrency] = useState<Currency>(() => loadSaved<Currency>('currency', 'TND', userId));
@@ -534,7 +534,7 @@ function OrderFlowWorkspace({ userId, organizationId }: { userId: string; organi
             )}
 
             {activeSection === 'integrations' && (
-              <IntegrationsView t={t} onNotify={notify} />
+              <IntegrationsView t={t} onNotify={notify} organizationId={organizationId} storeId={storeId} />
             )}
 
             {activeSection === 'analytics' && (
