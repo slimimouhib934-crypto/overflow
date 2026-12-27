@@ -163,3 +163,14 @@ test('matches all extracted items and checks combined stock', () => {
   assert.equal(matchDraftLines(products, [{ productName: 'Unknown', quantity: 1 }]), null);
   assert.equal(matchDraftLines(products, [{ productName: 'Cafe', quantity: 2 }, { productName: 'Cafe', quantity: 2 }]), null);
 });
+
+import { computeWeeklyRevenue } from './domain';
+
+test('weekly revenue uses actual non-cancelled orders and UTC week boundaries', () => {
+  const weeks = computeWeeklyRevenue(sampleOrders, new Date('2026-12-22T18:00:00Z'));
+  assert.equal(weeks.length, 6);
+  assert.equal(weeks[5].date, '12-21');
+  assert.equal(weeks[5].revenueTnd, 92);
+  assert.equal(weeks[4].revenueTnd, 248);
+  assert.equal(weeks.reduce((sum, week) => sum + week.orders, 0), 2);
+});
