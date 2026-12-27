@@ -243,3 +243,26 @@ export function formatShortDate(iso: string, locale: 'fr' | 'en' | 'ar' = 'fr'):
     minute: '2-digit',
   }).format(date);
 }
+
+export function computeWeeklyRevenue(orders: Order[], now: Date = new Date()) {
+  const day = 24 * 60 * 60 * 1000;
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const monday = today - ((now.getUTCDay() + 6) % 7) * day;
+  const weeks = Array.from({ length: 6 }, (_, index) => {
+    const start = monday - (5 - index) * 7 * day;
+    return { start, date: new Date(start).toISOString().slice(5, 10), revenueTnd: 0, orders: 0 };
+  });
+  for (const order of orders) {
+    if (order.status === 'cancelled') continue;
+    const timestamp = Date.parse(order.createdAt);
+    if (!Number.isFinite(timestamp) || timestamp > now.getTime()) continue;
+    const week = weeks.find((entry) => timestamp >= entry.start && timestamp < entry.start + 7 * day);
+    if (week) {
+      week.revenueTnd += computeOrderTotalTnd(order);
+      week.orders += 1;
+    }
+  }
+  return weeks.map(({ date, revenueTnd, orders: count }) => ({
+    date, revenueTnd: Math.round(revenueTnd * 100) / 100, orders: count,
+  }));
+}
