@@ -12,6 +12,8 @@ interface CustomersViewProps {
   locale: Locale;
   t: Translations;
   onUpdateCustomerNotes: (customerId: string, notes: string) => void;
+  onSaveCustomer: (customer: Customer) => boolean;
+  onDeleteCustomer: (id: string) => void;
 }
 
 const SEGMENT_LABELS: Record<CustomerSegment, string> = {
@@ -28,11 +30,16 @@ export function CustomersView({
   locale,
   t,
   onUpdateCustomerNotes,
+  onSaveCustomer,
+  onDeleteCustomer,
 }: CustomersViewProps) {
   const [query, setQuery] = useState('');
   const [segment, setSegment] = useState<CustomerSegment | 'all'>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftNotes, setDraftNotes] = useState('');
+  const [editing, setEditing] = useState<Customer | 'new' | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const labels = customerLabels[locale];
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -60,19 +67,23 @@ export function CustomersView({
   );
 
   const openCustomer = (c: Customer) => {
+    setConfirmDelete(false);
     setSelectedId(c.id);
     setDraftNotes(c.notes);
   };
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
         <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
           {t.nav.customers}
         </h1>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
           Base clients unifiée · Historique d’achat calculé dynamiquement
         </p>
+        </div>
+        <Button variant="primary" size="sm" onClick={() => setEditing('new')}>{labels.add}</Button>
       </div>
 
       <SurfaceCard className="p-3.5 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
@@ -157,6 +168,8 @@ export function CustomersView({
         )}
       </SurfaceCard>
 
+      {editing && <CustomerEditor customer={editing === 'new' ? undefined : editing} locale={locale}
+        onCancel={() => setEditing(null)} onSave={(customer) => { if (onSaveCustomer(customer)) setEditing(null); }} />}
       <Drawer
         open={Boolean(activeCustomer)}
         onClose={() => setSelectedId(null)}
@@ -165,6 +178,14 @@ export function CustomersView({
       >
         {activeCustomer && (
           <div className="flex flex-col gap-6">
+            <div className="flex flex-wrap gap-3 text-sm">
+              <button type="button" onClick={() => setEditing(activeCustomer)} className="underline">{labels.edit}</button>
+              <button type="button" onClick={() => setConfirmDelete(true)} className="underline">{labels.remove}</button>
+              {confirmDelete && <>
+                <button type="button" onClick={() => { onDeleteCustomer(activeCustomer.id); setConfirmDelete(false); setSelectedId(null); }}>{labels.confirm}</button>
+                <button type="button" onClick={() => setConfirmDelete(false)}>{labels.cancel}</button>
+              </>}
+            </div>
             <div className="flex flex-col gap-1 text-xs">
               <p className="font-mono text-[var(--text-primary)]">{activeCustomer.phone}</p>
               <p className="text-[var(--text-secondary)]">{activeCustomer.email}</p>
@@ -217,6 +238,57 @@ export function CustomersView({
           </div>
         )}
       </Drawer>
+    </div>
+  );
+}
+
+
+const customerLabels = {
+  fr: { add: 'Ajouter un client', edit: 'Modifier', remove: 'Supprimer', confirm: 'Confirmer', cancel: 'Annuler', save: 'Enregistrer', name: 'Nom', phone: 'Téléphone', email: 'E-mail', city: 'Ville', address: 'Adresse', channel: 'Canal favori', segment: 'Segment' },
+  en: { add: 'Add customer', edit: 'Edit', remove: 'Delete', confirm: 'Confirm', cancel: 'Cancel', save: 'Save', name: 'Name', phone: 'Phone', email: 'Email', city: 'City', address: 'Address', channel: 'Preferred channel', segment: 'Segment' },
+  ar: { add: 'إضافة عميل', edit: 'تعديل', remove: 'حذف', confirm: 'تأكيد', cancel: 'إلغاء', save: 'حفظ', name: 'الاسم', phone: 'الهاتف', email: 'البريد الإلكتروني', city: 'المدينة', address: 'العنوان', channel: 'القناة المفضلة', segment: 'الفئة' },
+};
+
+function CustomerEditor({ customer, locale, onCancel, onSave }: {
+  customer?: Customer; locale: Locale; onCancel: () => void; onSave: (customer: Customer) => void;
+}) {
+  const l = customerLabels[locale];
+  const [draft, setDraft] = useState<Customer>(() => customer ? { ...customer } : {
+    id: crypto.randomUUID(), fullName: '', phone: '', email: '', city: '', address: '',
+    preferredChannel: 'manual', segment: 'new', notes: '', joinedAt: new Date().toISOString(),
+  });
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+      <form role="dialog" aria-modal="true" aria-label={customer ? l.edit : l.add}
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-[var(--bg-surface)] p-5 text-[var(--text-primary)]"
+        onSubmit={(event) => { event.preventDefault(); if (draft.fullName.trim()) onSave({ ...draft, fullName: draft.fullName.trim(), phone: draft.phone.trim() }); }}>
+        <h2 className="mb-4 text-lg font-semibold">{customer ? l.edit : l.add}</h2>
+        <div className="grid gap-3">
+          {(['fullName', 'phone', 'email', 'city', 'address'] as const).map((key) => (
+            <label key={key} className="grid gap-1 text-sm">{key === 'fullName' ? l.name : l[key]}
+              <input required={key === 'fullName'} type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text'}
+                value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+                className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2" />
+            </label>
+          ))}
+          <label className="grid gap-1 text-sm">{l.channel}
+            <select value={draft.preferredChannel} onChange={(e) => setDraft({ ...draft, preferredChannel: e.target.value as Customer['preferredChannel'] })}
+              className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2">
+              {(['manual', 'instagram', 'whatsapp', 'website'] as const).map((channel) => <option key={channel} value={channel}>{channel}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">{l.segment}
+            <select value={draft.segment} onChange={(e) => setDraft({ ...draft, segment: e.target.value as CustomerSegment })}
+              className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2">
+              {(Object.keys(SEGMENT_LABELS) as CustomerSegment[]).map((segment) => <option key={segment} value={segment}>{SEGMENT_LABELS[segment]}</option>)}
+            </select>
+          </label>
+          <div className="flex justify-end gap-4">
+            <button type="button" onClick={onCancel}>{l.cancel}</button>
+            <button type="submit" className="rounded bg-[var(--text-primary)] px-4 py-2 text-[var(--bg-surface)]">{l.save}</button>
+          </div>
+        </div>
+      </form>
     </div>
   );
 }
