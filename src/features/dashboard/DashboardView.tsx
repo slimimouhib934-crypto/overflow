@@ -13,13 +13,13 @@ import type { Currency, Locale, NavSection, Order, Product } from '../../types/d
 import type { Translations } from '../../lib/i18n';
 import {
   computeDashboardMetrics,
+  computeWeeklyRevenue,
   computeOrderTotalTnd,
   convertFromTnd,
   formatMoney,
   formatShortDate,
   getLowStockVariants,
 } from '../../lib/domain';
-import { SEED_REVENUE_SERIES } from '../../data/seed';
 import { AnimatedNumber, RevealBlock } from '../../components/motion/MotionPrimitives';
 import { Button, OrderStatusText, SurfaceCard } from '../../components/ui/Primitives';
 
@@ -47,12 +47,12 @@ export function DashboardView({
 
   const chartData = useMemo(
     () =>
-      SEED_REVENUE_SERIES.map((pt) => ({
+      computeWeeklyRevenue(orders).map((pt) => ({
         date: pt.date,
         revenue: Number(convertFromTnd(pt.revenueTnd, currency).toFixed(2)),
         orders: pt.orders,
       })),
-    [currency],
+    [orders, currency],
   );
 
   const recentOrders = useMemo(
@@ -158,7 +158,7 @@ export function DashboardView({
                   {t.dashboard.revenueTrend}
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                  Série hebdomadaire indicative ({currency}) · {t.demoNotice}
+                  Série hebdomadaire des commandes ({currency})
                 </p>
               </div>
               <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
