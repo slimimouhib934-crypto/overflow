@@ -2,7 +2,7 @@ name: OrderFlow CI
 
 on:
   push:
-    branches: [main, "work/**"]
+    branches: [main, "work/**", "codex/**"]
   pull_request:
     branches: [main]
 
