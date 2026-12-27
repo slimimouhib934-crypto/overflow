@@ -85,6 +85,9 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [cloudReady, setCloudReady] = useState(false);
+  const [syncState, setSyncState] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
+  const [syncAttempt, setSyncAttempt] = useState(0);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   const t = TRANSLATIONS[locale];
 
@@ -114,6 +117,7 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
   useEffect(() => {
     let active = true;
     setCloudReady(false);
+    setSyncState('loading');
     const loadCloudWorkspace = async () => {
       const { data, error } = await supabase
         .from('workspace_snapshots')
@@ -125,7 +129,7 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
       if (!active) return;
       if (error) {
         // Fail closed: never overwrite a cloud snapshot when its read failed.
-        console.error('OrderFlow cloud workspace load failed:', error.message);
+        setSyncState('error');
         return;
       }
 
@@ -142,29 +146,45 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
         if (Array.isArray(payload.automations)) setAutomations(payload.automations as AutomationRule[]);
       }
       setCloudReady(true);
+      setSyncState('saved');
     };
 
-    void loadCloudWorkspace();
+    void loadCloudWorkspace().catch(() => { if (active) setSyncState('error'); });
     return () => { active = false; };
-  }, [userId, organizationId]);
+  }, [userId, organizationId, loadAttempt]);
 
-  // Debounced, RLS-protected cloud persistence. A failed sync never blocks the UI.
+  // Save changes after a short pause and expose the result to the workspace.
   useEffect(() => {
     if (!cloudReady) return;
+    let active = true;
     const payload = { locale, currency, theme, orders, customers, products, movements, conversations, automations };
     const timer = window.setTimeout(async () => {
-      const { error } = await supabase
-        .from('workspace_snapshots')
-        .upsert({
-          organization_id: organizationId,
-          user_id: userId,
-          payload,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'organization_id,user_id' });
-      if (error) console.error('OrderFlow cloud workspace save failed:', error.message);
+      setSyncState('saving');
+      try {
+        const { error } = await supabase
+          .from('workspace_snapshots')
+          .upsert({
+            organization_id: organizationId,
+            user_id: userId,
+            payload,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: 'organization_id,user_id' });
+        if (active) setSyncState(error ? 'error' : 'saved');
+      } catch {
+        if (active) setSyncState('error');
+      }
     }, 900);
-    return () => window.clearTimeout(timer);
-  }, [cloudReady, organizationId, userId, locale, currency, theme, orders, customers, products, movements, conversations, automations]);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [cloudReady, organizationId, userId, locale, currency, theme, orders, customers, products, movements, conversations, automations, syncAttempt]);
+
+  useEffect(() => {
+    const retry = () => {
+      if (cloudReady) setSyncAttempt((attempt) => attempt + 1);
+      else setLoadAttempt((attempt) => attempt + 1);
+    };
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [cloudReady]);
 
   const notify = (
     title: string,
@@ -534,8 +554,33 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
     notify('Données réinitialisées', 'L’espace de démonstration a été restauré.', 'info');
   };
 
+  if (!cloudReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] p-6 text-[var(--text-primary)]">
+        <div role="status" className="max-w-md text-center">
+          <p>{syncState === 'error'
+            ? (locale === 'ar' ? 'تعذر تحميل مساحة العمل.' : locale === 'en' ? 'Could not load the workspace.' : 'Impossible de charger l’espace de travail.')
+            : (locale === 'ar' ? 'جارٍ تحميل مساحة العمل…' : locale === 'en' ? 'Loading workspace…' : 'Chargement de l’espace de travail…')}</p>
+          {syncState === 'error' && <button type="button" className="mt-4 underline" onClick={() => setLoadAttempt((n) => n + 1)}>
+            {locale === 'ar' ? 'إعادة المحاولة' : locale === 'en' ? 'Retry' : 'Réessayer'}
+          </button>}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
+      {(syncState === 'error' || syncState === 'saving') && (
+        <div role="status" className="fixed bottom-4 end-4 z-40 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-sm text-[var(--text-primary)] shadow-lg">
+          {syncState === 'error'
+            ? (locale === 'ar' ? 'تعذرت المزامنة السحابية.' : locale === 'en' ? 'Cloud sync failed.' : 'Échec de la synchronisation.')
+            : (locale === 'ar' ? 'جارٍ الحفظ…' : locale === 'en' ? 'Saving…' : 'Enregistrement…')}
+          {syncState === 'error' && <button type="button" className="ms-3 underline" onClick={() => setSyncAttempt((n) => n + 1)}>
+            {locale === 'ar' ? 'إعادة المحاولة' : locale === 'en' ? 'Retry' : 'Réessayer'}
+          </button>}
+        </div>
+      )}
       <AppShell
         activeSection={activeSection}
         onNavigate={setActiveSection}
