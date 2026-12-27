@@ -12,6 +12,8 @@ interface ProductsViewProps {
   locale: Locale;
   t: Translations;
   onAdjustStock: (productId: string, variantId: string, delta: number, reason: string) => void;
+  onSaveProduct: (product: Product) => boolean;
+  onDeleteProduct: (id: string) => void;
 }
 
 export function ProductsView({
@@ -21,9 +23,14 @@ export function ProductsView({
   locale,
   t,
   onAdjustStock,
+  onSaveProduct,
+  onDeleteProduct,
 }: ProductsViewProps) {
   const [tab, setTab] = useState<'catalog' | 'movements'>('catalog');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [editing, setEditing] = useState<Product | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const labels = productLabels[locale];
 
   const visibleProducts = onlyLowStock
     ? products.filter((p) => p.variants.some((v) => v.stock <= v.lowStockThreshold))
@@ -70,6 +77,12 @@ export function ProductsView({
           </div>
 
           {tab === 'catalog' && (
+            <button type="button" onClick={() => setEditing('new')}
+              className="rounded-lg px-3 py-2 text-sm font-medium bg-[var(--text-primary)] text-[var(--bg-surface)]">
+              + {labels.add}
+            </button>
+          )}
+          {tab === 'catalog' && (
             <button
               type="button"
               onClick={() => setOnlyLowStock((prev) => !prev)}
@@ -84,6 +97,12 @@ export function ProductsView({
           )}
         </div>
       </div>
+
+      {editing && (
+        <ProductEditor product={editing === 'new' ? undefined : editing} locale={locale}
+          onCancel={() => setEditing(null)}
+          onSave={(product) => { if (onSaveProduct(product)) setEditing(null); }} />
+      )}
 
       {tab === 'catalog' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -118,6 +137,20 @@ export function ProductsView({
                   </p>
                 </div>
 
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <button type="button" onClick={() => setEditing(product)} className="underline">{labels.edit}</button>
+                  <button type="button" onClick={() => onSaveProduct({ ...product, isActive: !product.isActive })}
+                    className="underline">{product.isActive ? labels.archive : labels.restore}</button>
+                  <button type="button" onClick={() => setDeleting(product.id)} className="underline">{labels.remove}</button>
+                  {!product.isActive && <span>{labels.archived}</span>}
+                </div>
+                {deleting === product.id && (
+                  <div className="flex gap-3 text-xs">
+                    <span>{labels.confirm}</span>
+                    <button type="button" onClick={() => { onDeleteProduct(product.id); setDeleting(null); }}>{labels.remove}</button>
+                    <button type="button" onClick={() => setDeleting(null)}>{labels.cancel}</button>
+                  </div>
+                )}
                 <div className="mt-auto border-t border-[var(--border-hairline)] pt-3 flex flex-col divide-y divide-[var(--border-hairline)]">
                   {product.variants.map((v) => {
                     const isLow = v.stock <= v.lowStockThreshold;
@@ -213,6 +246,81 @@ export function ProductsView({
           </div>
         </SurfaceCard>
       )}
+    </div>
+  );
+}
+
+
+const productLabels = {
+  fr: { add: 'Ajouter un produit', edit: 'Modifier', archive: 'Archiver', restore: 'Restaurer', remove: 'Supprimer', archived: 'Archivé', confirm: 'Confirmer la suppression ?', cancel: 'Annuler', save: 'Enregistrer', title: 'Nom', sku: 'SKU', category: 'Catégorie', description: 'Description', price: 'Prix TND', variant: 'Variante', stock: 'Stock initial', threshold: 'Seuil faible', addVariant: 'Ajouter une variante' },
+  en: { add: 'Add product', edit: 'Edit', archive: 'Archive', restore: 'Restore', remove: 'Delete', archived: 'Archived', confirm: 'Confirm deletion?', cancel: 'Cancel', save: 'Save', title: 'Name', sku: 'SKU', category: 'Category', description: 'Description', price: 'Price TND', variant: 'Variant', stock: 'Initial stock', threshold: 'Low stock threshold', addVariant: 'Add variant' },
+  ar: { add: 'إضافة منتج', edit: 'تعديل', archive: 'أرشفة', restore: 'استعادة', remove: 'حذف', archived: 'مؤرشف', confirm: 'تأكيد الحذف؟', cancel: 'إلغاء', save: 'حفظ', title: 'الاسم', sku: 'رمز المنتج', category: 'الفئة', description: 'الوصف', price: 'السعر بالدينار', variant: 'النوع', stock: 'المخزون الأولي', threshold: 'حد التنبيه', addVariant: 'إضافة نوع' },
+};
+
+function ProductEditor({ product, locale, onCancel, onSave }: {
+  product?: Product;
+  locale: Locale;
+  onCancel: () => void;
+  onSave: (product: Product) => void;
+}) {
+  const l = productLabels[locale];
+  const [draft, setDraft] = useState<Product>(() => product ? {
+    ...product, variants: product.variants.map((v) => ({ ...v })),
+  } : {
+    id: crypto.randomUUID(), title: '', sku: '', category: '', description: '',
+    imageUrl: null, basePriceTnd: 0, isActive: true,
+    variants: [{ id: crypto.randomUUID(), label: 'Standard', sku: '', priceTnd: 0, stock: 0, lowStockThreshold: 5 }],
+  });
+  const updateVariant = (index: number, patch: Partial<Product['variants'][number]>) => {
+    setDraft((prev) => ({ ...prev, variants: prev.variants.map((v, i) => i === index ? { ...v, ...patch } : v) }));
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <form role="dialog" aria-modal="true" aria-label={l.edit}
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-xl"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!draft.title.trim() || !draft.sku.trim() || draft.variants.some((v) => !v.label.trim() || !v.sku.trim())) return;
+          onSave({ ...draft, title: draft.title.trim(), sku: draft.sku.trim(), basePriceTnd: draft.variants[0].priceTnd });
+        }}>
+        <h2 className="mb-4 text-lg font-semibold">{product ? l.edit : l.add}</h2>
+        <div className="grid gap-3">
+          {(['title', 'sku', 'category', 'description'] as const).map((key) => (
+            <label key={key} className="grid gap-1 text-sm">{l[key]}
+              <input required={key === 'title' || key === 'sku'} value={draft[key]}
+                onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
+                className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2" />
+            </label>
+          ))}
+          {draft.variants.map((v, index) => (
+            <fieldset key={v.id} className="grid gap-2 rounded border border-[var(--border-hairline)] p-3">
+              <legend className="px-1 text-sm">{l.variant} {index + 1}</legend>
+              {(['label', 'sku'] as const).map((key) => (
+                <label key={key} className="grid gap-1 text-sm">{key === 'label' ? l.variant : l.sku}
+                  <input required value={v[key]} onChange={(e) => updateVariant(index, { [key]: e.target.value })}
+                    className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2" />
+                </label>
+              ))}
+              {(['priceTnd', 'stock', 'lowStockThreshold'] as const).map((key) => (
+                <label key={key} className="grid gap-1 text-sm">
+                  {key === 'priceTnd' ? l.price : key === 'stock' ? l.stock : l.threshold}
+                  <input type="number" required min="0" step={key === 'priceTnd' ? '0.01' : '1'}
+                    disabled={key === 'stock' && !!product?.variants.some((old) => old.id === v.id)}
+                    value={v[key]} onChange={(e) => updateVariant(index, { [key]: Number(e.target.value) })}
+                    className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2" />
+                </label>
+              ))}
+            </fieldset>
+          ))}
+          <button type="button" className="text-start text-sm underline" onClick={() => setDraft((prev) => ({
+            ...prev, variants: [...prev.variants, { id: crypto.randomUUID(), label: '', sku: '', priceTnd: 0, stock: 0, lowStockThreshold: 5 }],
+          }))}>{l.addVariant}</button>
+          <div className="flex justify-end gap-4">
+            <button type="button" onClick={onCancel}>{l.cancel}</button>
+            <button type="submit" className="rounded bg-[var(--text-primary)] px-4 py-2 text-[var(--bg-surface)]">{l.save}</button>
+          </div>
+        </div>
+      </form>
     </div>
   );
 }

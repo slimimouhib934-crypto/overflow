@@ -23,7 +23,6 @@ import type { Currency, Locale, NavSection, Theme } from '../../types/domain';
 import type { Translations } from '../../lib/i18n';
 import { MOTION_EASE, MOTION_SPRING } from '../motion/motionTokens';
 import { Button } from '../ui/Primitives';
-import { FOUNDER_AVATAR } from '../../data/seed';
 
 interface AppShellProps {
   activeSection: NavSection;
@@ -210,18 +209,15 @@ export function AppShell({
             </button>
           ) : (
             <div className="flex items-center gap-3 px-1.5 py-1">
-              <img
-                src={FOUNDER_AVATAR}
-                alt="Amira Ben Salah"
-                referrerPolicy="no-referrer"
-                className="h-8 w-8 rounded-full object-cover object-top shrink-0 border border-[var(--border-hairline)]"
-              />
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-subtle)]">
+                <ShoppingBag className="h-4 w-4 text-[var(--accent-primary)]" />
+              </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                  Maison Tunis
+                  OrderFlow
                 </p>
                 <p className="truncate text-xs text-[var(--text-muted)]">
-                  Amira Ben Salah
+                  {locale === 'ar' ? 'مساحة العمل' : locale === 'en' ? 'Workspace' : 'Espace de travail'}
                 </p>
               </div>
             </div>
@@ -288,7 +284,7 @@ export function AppShell({
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="hidden sm:inline text-[var(--text-muted)] whitespace-nowrap">
-                Maison Tunis
+                OrderFlow
               </span>
               <span className="hidden sm:inline text-[var(--text-muted)]" aria-hidden="true">
                 /

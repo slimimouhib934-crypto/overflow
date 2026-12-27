@@ -20,6 +20,7 @@ import { TRANSLATIONS } from './lib/i18n';
 import { AuthGate } from './components/auth/AuthGate';
 import { supabase } from './lib/supabase';
 import { generateNextOrderNumber, getLowStockVariants } from './lib/domain';
+import { findCustomerByPhone, resolveOrderLines, matchDraftLines, type RequestedLine } from './lib/orderCreation';
 import {
   SEED_AUTOMATIONS,
   SEED_CONVERSATIONS,
@@ -63,18 +64,18 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
   const [currency, setCurrency] = useState<Currency>(() => loadSaved<Currency>('currency', 'TND', userId));
   const [theme, setTheme] = useState<Theme>(() => loadSaved<Theme>('theme', 'light', userId));
 
-  const [orders, setOrders] = useState<Order[]>(() => loadSaved<Order[]>('orders', SEED_ORDERS, userId));
+  const [orders, setOrders] = useState<Order[]>(() => loadSaved<Order[]>('orders', [], userId));
   const [customers, setCustomers] = useState<Customer[]>(() =>
-    loadSaved<Customer[]>('customers', SEED_CUSTOMERS, userId),
+    loadSaved<Customer[]>('customers', [], userId),
   );
   const [products, setProducts] = useState<Product[]>(() =>
-    loadSaved<Product[]>('products', SEED_PRODUCTS, userId),
+    loadSaved<Product[]>('products', [], userId),
   );
   const [movements, setMovements] = useState<InventoryMovement[]>(() =>
-    loadSaved<InventoryMovement[]>('movements', SEED_MOVEMENTS, userId),
+    loadSaved<InventoryMovement[]>('movements', [], userId),
   );
   const [conversations, setConversations] = useState<Conversation[]>(() =>
-    loadSaved<Conversation[]>('conversations', SEED_CONVERSATIONS, userId),
+    loadSaved<Conversation[]>('conversations', [], userId),
   );
   const [automations, setAutomations] = useState<AutomationRule[]>(() =>
     loadSaved<AutomationRule[]>('automations', SEED_AUTOMATIONS, userId),
@@ -307,6 +308,66 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
     setMovements((prev) => [newMv, ...prev]);
   };
 
+  const handleSaveCustomer = (customer: Customer): boolean => {
+    const match = findCustomerByPhone(customers, customer.phone);
+    if (!customer.fullName.trim() || (match && match.id !== customer.id)) {
+      notify(locale === 'ar' ? 'رقم الهاتف مستخدم بالفعل' : locale === 'en' ? 'Check the customer name and phone' : 'Vérifiez le nom et le téléphone', undefined, 'warning');
+      return false;
+    }
+    setCustomers((prev) => prev.some((c) => c.id === customer.id)
+      ? prev.map((c) => c.id === customer.id ? customer : c) : [customer, ...prev]);
+    notify(locale === 'ar' ? 'تم حفظ العميل' : locale === 'en' ? 'Customer saved' : 'Client enregistré', undefined, 'success');
+    return true;
+  };
+
+  const handleDeleteCustomer = (id: string) => {
+    if (orders.some((order) => order.customerId === id) || conversations.some((c) => c.customerId === id)) {
+      notify(locale === 'ar' ? 'العميل مرتبط بسجل موجود' : locale === 'en' ? 'Customer has linked history' : 'Ce client possède un historique', undefined, 'warning');
+      return;
+    }
+    setCustomers((prev) => prev.filter((c) => c.id !== id));
+    notify(locale === 'ar' ? 'تم حذف العميل' : locale === 'en' ? 'Customer deleted' : 'Client supprimé', undefined, 'success');
+  };
+
+  const handleSaveProduct = (product: Product): boolean => {
+    const otherProducts = products.filter((p) => p.id !== product.id);
+    const normalizeSku = (sku: string) => sku.trim().toLowerCase();
+    const variantSkus = product.variants.map((v) => normalizeSku(v.sku));
+    const takenSkus = new Set(otherProducts.flatMap((p) => p.variants.map((v) => normalizeSku(v.sku))));
+    if (!product.title.trim() || !product.sku.trim() || !variantSkus.length ||
+        variantSkus.some((sku) => !sku || takenSkus.has(sku)) ||
+        new Set(variantSkus).size !== variantSkus.length ||
+        otherProducts.some((p) => normalizeSku(p.sku) === normalizeSku(product.sku))) {
+      notify(locale === 'ar' ? 'تحقق من رموز المنتجات' : locale === 'en' ? 'Check product SKUs' : 'Vérifiez les SKU',
+        locale === 'ar' ? 'يجب أن تكون الرموز فريدة.' : locale === 'en' ? 'SKUs must be unique.' : 'Les SKU doivent être uniques.', 'warning');
+      return false;
+    }
+    const previous = products.find((p) => p.id === product.id);
+    const newVariants = product.variants.filter((v) => !previous?.variants.some((old) => old.id === v.id) && v.stock > 0);
+    if (newVariants.length) {
+      const now = new Date().toISOString();
+      setMovements((prev) => [...newVariants.map((v): InventoryMovement => ({
+        id: `mv-${crypto.randomUUID()}`, productId: product.id, productTitle: product.title,
+        variantLabel: v.label, sku: v.sku, delta: v.stock, reason: 'restock',
+        note: 'Stock initial', actor: 'Amira Ben Salah', createdAt: now,
+      })), ...prev]);
+    }
+    setProducts((prev) => prev.some((p) => p.id === product.id)
+      ? prev.map((p) => p.id === product.id ? product : p) : [product, ...prev]);
+    notify(locale === 'ar' ? 'تم حفظ المنتج' : locale === 'en' ? 'Product saved' : 'Produit enregistré', undefined, 'success');
+    return true;
+  };
+
+  const handleDeleteProduct = (id: string) => {
+    if (orders.some((order) => order.items.some((item) => item.productId === id)) ||
+        movements.some((movement) => movement.productId === id)) {
+      notify(locale === 'ar' ? 'أرشف المنتج للاحتفاظ بسجله' : locale === 'en' ? 'Archive this product to preserve its history' : 'Archivez ce produit pour conserver son historique', undefined, 'warning');
+      return;
+    }
+    setProducts((prev) => prev.filter((p) => p.id !== id));
+    notify(locale === 'ar' ? 'تم حذف المنتج' : locale === 'en' ? 'Product deleted' : 'Produit supprimé', undefined, 'success');
+  };
+
   const handleCreateOrder = (payload: {
     customerName: string;
     customerPhone: string;
@@ -318,73 +379,116 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
     quantity: number;
     shippingFeeTnd: number;
     notes: string;
+    lines?: RequestedLine[];
   }) => {
-    const product = products.find((p) => p.id === payload.productId) ?? products[0];
-    const variant =
-      product.variants.find((v) => v.id === payload.variantId) ?? product.variants[0];
+    const lines = resolveOrderLines(products, payload.lines ?? [{
+      productId: payload.productId, variantId: payload.variantId, quantity: payload.quantity,
+    }]);
+    if (!lines || !Number.isFinite(payload.shippingFeeTnd) || payload.shippingFeeTnd < 0) {
+      notify(
+        locale === 'ar' ? 'تعذر إنشاء الطلب' : locale === 'en' ? 'Order unavailable' : 'Commande indisponible',
+        locale === 'ar' ? 'تحقق من المنتجات والكميات.' : locale === 'en' ? 'Check products and quantities.' : 'Vérifiez les produits et les quantités.',
+        'warning',
+      );
+      return;
+    }
     const now = new Date().toISOString();
+    const existingCustomer = findCustomerByPhone(customers, payload.customerPhone);
+    const customerId = existingCustomer?.id ?? `cust-manual-${crypto.randomUUID()}`;
+    if (!existingCustomer) {
+      const customer: Customer = {
+        id: customerId,
+        fullName: payload.customerName.trim(),
+        email: '',
+        phone: payload.customerPhone.trim(),
+        city: payload.city.trim(),
+        address: payload.address.trim(),
+        preferredChannel: payload.channel,
+        segment: 'new',
+        notes: '',
+        joinedAt: now,
+      };
+      setCustomers((prev) => [customer, ...prev]);
+    }
     const orderNumber = generateNextOrderNumber(orders);
-
     const newOrder: Order = {
-      id: `ord-${Date.now()}`,
+      id: `ord-${crypto.randomUUID()}`,
       orderNumber,
-      customerId: `cust-manual-${Date.now()}`,
+      customerId,
       customerName: payload.customerName,
       customerPhone: payload.customerPhone,
       channel: payload.channel,
       status: 'pending',
       paymentStatus: 'cod',
-      items: [
-        {
-          id: `oi-${Date.now()}`,
-          productId: product.id,
-          variantId: variant.id,
-          title: product.title,
-          variantLabel: variant.label,
-          sku: variant.sku,
-          unitPriceTnd: variant.priceTnd,
-          quantity: payload.quantity,
-        },
-      ],
+      items: lines.map(({ product, variant, quantity }) => ({
+        id: `oi-${crypto.randomUUID()}`,
+        productId: product.id,
+        variantId: variant.id,
+        title: product.title,
+        variantLabel: variant.label,
+        sku: variant.sku,
+        unitPriceTnd: variant.priceTnd,
+        quantity,
+      })),
       shippingFeeTnd: payload.shippingFeeTnd,
       city: payload.city,
       address: payload.address,
       notes: payload.notes,
       createdAt: now,
       updatedAt: now,
-      events: [
-        {
-          id: `ev-${Date.now()}`,
-          timestamp: now,
-          actor: 'Amira Ben Salah',
-          description: `Commande créée manuellement (${t.channel[payload.channel]}).`,
-          type: 'created',
-        },
-      ],
+      events: [{
+        id: `ev-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: 'Amira Ben Salah',
+        description: `Commande créée (${t.channel[payload.channel]}).`,
+        type: 'created',
+      }],
     };
-
     setOrders((prev) => [newOrder, ...prev]);
-    handleAdjustStock(product.id, variant.id, -payload.quantity, 'manual_adjustment');
+    setProducts((prev) => prev.map((product) => ({
+      ...product,
+      variants: product.variants.map((variant) => {
+        const line = lines.find((entry) => entry.product.id === product.id && entry.variant.id === variant.id);
+        return line ? { ...variant, stock: variant.stock - line.quantity } : variant;
+      }),
+    })));
+    setMovements((prev) => [
+      ...lines.map(({ product, variant, quantity }): InventoryMovement => ({
+        id: `mv-${crypto.randomUUID()}`,
+        productId: product.id,
+        productTitle: product.title,
+        variantLabel: variant.label,
+        sku: variant.sku,
+        delta: -quantity,
+        reason: 'sale',
+        note: orderNumber,
+        actor: 'Amira Ben Salah',
+        createdAt: now,
+      })),
+      ...prev,
+    ]);
     notify('Commande créée', `${orderNumber} ajoutée pour ${payload.customerName}.`, 'success');
     setActiveSection('orders');
   };
 
   const handleCreateOrderFromDraft = (draft: ExtractedOrderDraft, channel: OrderChannel) => {
-    const first = draft.items[0];
-    const matchedProduct =
-      products.find((p) =>
-        first ? p.title.toLowerCase().includes(first.productName.toLowerCase()) : false,
-      ) ?? products[0];
-    const matchedVariant = matchedProduct.variants[0];
+    const lines = matchDraftLines(products, draft.items);
+    if (!lines?.length) {
+      notify(
+        locale === 'ar' ? 'تعذرت مطابقة الأصناف' : locale === 'en' ? 'Items could not be matched' : 'Articles non reconnus',
+        locale === 'ar' ? 'تحقق من أسماء المنتجات والخيارات والكميات.' : locale === 'en' ? 'Check product names, variants and quantities.' : 'Vérifiez les produits, variantes et quantités.',
+        'warning',
+      );
+      return;
+    }
     handleCreateOrder({
       customerName: draft.customerName || 'Client extrait',
-      customerPhone: draft.phone || 'À confirmer',
-      city: draft.city || 'Tunis',
-      address: draft.address || draft.city || 'À confirmer',
+      customerPhone: draft.phone || '',
+      city: draft.city || '',
+      address: draft.address || '',
       channel,
-      productId: matchedProduct.id,
-      variantId: matchedVariant.id,
-      quantity: Math.max(1, first?.quantity || 1),
+      ...lines[0],
+      lines,
       shippingFeeTnd: 8,
       notes: draft.notes || 'Commande créée depuis extraction IA.',
     });
@@ -491,6 +595,8 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
                 currency={currency}
                 locale={locale}
                 t={t}
+                onSaveCustomer={handleSaveCustomer}
+                onDeleteCustomer={handleDeleteCustomer}
                 onUpdateCustomerNotes={(id, notes) => {
                   setCustomers((prev) => prev.map((c) => (c.id === id ? { ...c, notes } : c)));
                   notify('Note client enregistrée', undefined, 'success');
@@ -506,6 +612,8 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
                 locale={locale}
                 t={t}
                 onAdjustStock={handleAdjustStock}
+                onSaveProduct={handleSaveProduct}
+                onDeleteProduct={handleDeleteProduct}
               />
             )}
 

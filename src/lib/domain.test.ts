@@ -129,3 +129,48 @@ test('formats currencies without throwing', () => {
   assert.ok(formatMoney(100, 'TND', 'fr').includes('TND'));
   assert.ok(formatMoney(100, 'EUR', 'fr').includes('€'));
 });
+
+import { findCustomerByPhone, isAvailableQuantity, resolveOrderLines, matchDraftLines } from './orderCreation';
+
+
+test('matches customers by normalized phone and rejects empty numbers', () => {
+  const customer = {
+    id: 'c1', fullName: 'Test', email: '', phone: '+216 22 410 512',
+    city: 'Tunis', address: '', preferredChannel: 'manual' as const,
+    segment: 'new' as const, notes: '', joinedAt: '2026-12-20T00:00:00Z',
+  };
+  assert.equal(findCustomerByPhone([customer], '21622410512')?.id, 'c1');
+  assert.equal(findCustomerByPhone([customer], ''), undefined);
+});
+
+test('requires a positive whole quantity within stock', () => {
+  assert.equal(isAvailableQuantity(2, 2), true);
+  assert.equal(isAvailableQuantity(3, 2), false);
+  assert.equal(isAvailableQuantity(0, 2), false);
+  assert.equal(isAvailableQuantity(1.5, 2), false);
+  assert.equal(isAvailableQuantity(-1, 2), false);
+});
+
+test('matches all extracted items and checks combined stock', () => {
+  const products: Product[] = [{
+    id: 'p1', title: 'Café', sku: 'C1', category: '', description: '', imageUrl: null,
+    basePriceTnd: 10, isActive: true,
+    variants: [{ id: 'v1', label: 'Standard', sku: 'C1-S', priceTnd: 10, stock: 3, lowStockThreshold: 1 }],
+  }];
+  const lines = matchDraftLines(products, [{ productName: 'Cafe', quantity: 2 }, { productName: 'C1', quantity: 1 }]);
+  assert.ok(lines);
+  assert.equal(resolveOrderLines(products, lines)?.[0].quantity, 3);
+  assert.equal(matchDraftLines(products, [{ productName: 'Unknown', quantity: 1 }]), null);
+  assert.equal(matchDraftLines(products, [{ productName: 'Cafe', quantity: 2 }, { productName: 'Cafe', quantity: 2 }]), null);
+});
+
+import { computeWeeklyRevenue } from './domain';
+
+test('weekly revenue uses actual non-cancelled orders and UTC week boundaries', () => {
+  const weeks = computeWeeklyRevenue(sampleOrders, new Date('2026-12-22T18:00:00Z'));
+  assert.equal(weeks.length, 6);
+  assert.equal(weeks[5].date, '12-21');
+  assert.equal(weeks[5].revenueTnd, 92);
+  assert.equal(weeks[4].revenueTnd, 248);
+  assert.equal(weeks.reduce((sum, week) => sum + week.orders, 0), 2);
+});

@@ -2,7 +2,7 @@ name: OrderFlow CI
 
 on:
   push:
-    branches: [main, "work/**"]
+    branches: [main, "work/**", "codex/**"]
   pull_request:
     branches: [main]
 
@@ -32,3 +32,6 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+
+      - name: Build production container
+        run: docker build -t orderflow-ci .
