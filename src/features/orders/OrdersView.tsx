@@ -601,14 +601,15 @@ export function CreateOrderModal({
   locale: Locale;
   onSubmit: OrdersViewProps['onCreateOrder'];
 }) {
-  const firstProduct = products[0];
+  const availableProducts = products.filter((product) => product.isActive && product.variants.length > 0);
+  const firstProduct = availableProducts[0];
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [city, setCity] = useState('Tunis');
   const [address, setAddress] = useState('');
   const [channel, setChannel] = useState<OrderChannel>('instagram');
   const [productId, setProductId] = useState(firstProduct?.id ?? '');
-  const selectedProd = products.find((p) => p.id === productId) ?? firstProduct;
+  const selectedProd = availableProducts.find((p) => p.id === productId) ?? firstProduct;
   const [variantId, setVariantId] = useState(firstProduct?.variants[0]?.id ?? '');
   const [quantity, setQuantity] = useState(1);
   const [shippingFeeTnd, setShippingFeeTnd] = useState(8);
@@ -625,7 +626,8 @@ export function CreateOrderModal({
     if (!customerName.trim()) nextErrors.customerName = 'Nom du client requis.';
     if (!customerPhone.trim()) nextErrors.customerPhone = 'Numéro de téléphone requis.';
     if (!city.trim()) nextErrors.city = 'Ville requise.';
-    if (Object.keys(nextErrors).length > 0) {
+    if (!selectedProd || !activeVariant || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > activeVariant.stock) nextErrors.product = 'Sélectionnez un produit et une quantité disponibles.';
+    if (!selectedProd || !activeVariant || Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
     }
@@ -726,7 +728,7 @@ export function CreateOrderModal({
               if (p?.variants[0]) setVariantId(p.variants[0].id);
             }}
           >
-            {products.map((p) => (
+            {availableProducts.map((p) => (
               <option key={p.id} value={p.id}>{p.title}</option>
             ))}
           </Select>
@@ -742,6 +744,7 @@ export function CreateOrderModal({
           />
         </div>
 
+        {errors.product && <p role="alert" className="text-sm text-[var(--status-danger)]">{errors.product}</p>}
         {selectedProd && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select
