@@ -308,6 +308,27 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
     setMovements((prev) => [newMv, ...prev]);
   };
 
+  const handleSaveCustomer = (customer: Customer): boolean => {
+    const match = findCustomerByPhone(customers, customer.phone);
+    if (!customer.fullName.trim() || (match && match.id !== customer.id)) {
+      notify(locale === 'ar' ? 'رقم الهاتف مستخدم بالفعل' : locale === 'en' ? 'Check the customer name and phone' : 'Vérifiez le nom et le téléphone', undefined, 'warning');
+      return false;
+    }
+    setCustomers((prev) => prev.some((c) => c.id === customer.id)
+      ? prev.map((c) => c.id === customer.id ? customer : c) : [customer, ...prev]);
+    notify(locale === 'ar' ? 'تم حفظ العميل' : locale === 'en' ? 'Customer saved' : 'Client enregistré', undefined, 'success');
+    return true;
+  };
+
+  const handleDeleteCustomer = (id: string) => {
+    if (orders.some((order) => order.customerId === id) || conversations.some((c) => c.customerId === id)) {
+      notify(locale === 'ar' ? 'العميل مرتبط بسجل موجود' : locale === 'en' ? 'Customer has linked history' : 'Ce client possède un historique', undefined, 'warning');
+      return;
+    }
+    setCustomers((prev) => prev.filter((c) => c.id !== id));
+    notify(locale === 'ar' ? 'تم حذف العميل' : locale === 'en' ? 'Customer deleted' : 'Client supprimé', undefined, 'success');
+  };
+
   const handleSaveProduct = (product: Product): boolean => {
     const otherProducts = products.filter((p) => p.id !== product.id);
     const normalizeSku = (sku: string) => sku.trim().toLowerCase();
@@ -574,6 +595,8 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
                 currency={currency}
                 locale={locale}
                 t={t}
+                onSaveCustomer={handleSaveCustomer}
+                onDeleteCustomer={handleDeleteCustomer}
                 onUpdateCustomerNotes={(id, notes) => {
                   setCustomers((prev) => prev.map((c) => (c.id === id ? { ...c, notes } : c)));
                   notify('Note client enregistrée', undefined, 'success');
