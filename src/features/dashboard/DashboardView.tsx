@@ -55,6 +55,12 @@ export function DashboardView({
     [orders, currency],
   );
 
+  const overdueOrders = useMemo(() => {
+    const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+    return orders.filter((order) => (order.status === 'pending' || order.status === 'confirmed' || order.status === 'preparing') && Date.parse(order.createdAt) < cutoff)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }, [orders]);
+
   const recentOrders = useMemo(
     () => [...orders].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 5),
     [orders],
@@ -148,7 +154,30 @@ export function DashboardView({
         </SurfaceCard>
       </RevealBlock>
 
-      {/* Main Analytics Grid */}
+      {overdueOrders.length > 0 && (
+        <SurfaceCard className="p-5">
+          <div className="mb-3 flex items-center gap-2 text-[var(--status-warning)]">
+            <AlertTriangle className="h-4 w-4" />
+            <h2 className="text-sm font-semibold">
+              {locale === 'ar' ? 'طلبات تحتاج متابعة منذ أكثر من 48 ساعة' : locale === 'en' ? 'Orders awaiting action for over 48 hours' : 'Commandes à suivre depuis plus de 48 h'}
+            </h2>
+          </div>
+          <div className="divide-y divide-[var(--border-hairline)]">
+            {overdueOrders.slice(0, 5).map((order) => (
+              <button type="button" key={order.id} onClick={() => onSelectOrder(order.id)}
+                className="flex w-full items-center justify-between gap-3 py-2 text-start text-sm">
+                <span>{order.orderNumber} · {order.customerName}</span>
+                <span className="text-xs text-[var(--text-muted)]">{formatShortDate(order.createdAt, locale)}</span>
+              </button>
+            ))}
+          </div>
+          {overdueOrders.length > 5 && <Button variant="secondary" size="sm" onClick={() => onNavigate('orders')}>
+            {locale === 'ar' ? 'عرض جميع الطلبات' : locale === 'en' ? 'View all orders' : 'Voir toutes les commandes'}
+          </Button>}
+        </SurfaceCard>
+      )}
+
+      {/* Main Analytics Grid */
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
         <RevealBlock delay={0.1} className="lg:col-span-2 flex">
           <SurfaceCard className="p-5 sm:p-6 flex flex-col w-full">
