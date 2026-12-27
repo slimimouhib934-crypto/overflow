@@ -20,7 +20,7 @@ import { TRANSLATIONS } from './lib/i18n';
 import { AuthGate } from './components/auth/AuthGate';
 import { supabase } from './lib/supabase';
 import { generateNextOrderNumber, getLowStockVariants } from './lib/domain';
-import { findCustomerByPhone, isAvailableQuantity } from './lib/orderCreation';
+import { findCustomerByPhone, resolveOrderLines, matchDraftLines, type RequestedLine } from './lib/orderCreation';
 import {
   SEED_AUTOMATIONS,
   SEED_CONVERSATIONS,
@@ -319,13 +319,15 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
     quantity: number;
     shippingFeeTnd: number;
     notes: string;
+    lines?: RequestedLine[];
   }) => {
-    const product = products.find((p) => p.id === payload.productId);
-    const variant = product?.variants.find((v) => v.id === payload.variantId);
-    if (!product || !product.isActive || !variant || !isAvailableQuantity(payload.quantity, variant.stock)) {
+    const lines = resolveOrderLines(products, payload.lines ?? [{
+      productId: payload.productId, variantId: payload.variantId, quantity: payload.quantity,
+    }]);
+    if (!lines || !Number.isFinite(payload.shippingFeeTnd) || payload.shippingFeeTnd < 0) {
       notify(
-        locale === 'ar' ? 'المخزون غير كافٍ' : locale === 'en' ? 'Stock unavailable' : 'Stock indisponible',
-        locale === 'ar' ? 'تحقق من المنتج والكمية.' : locale === 'en' ? 'Check the product and quantity.' : 'Vérifiez le produit et la quantité.',
+        locale === 'ar' ? 'تعذر إنشاء الطلب' : locale === 'en' ? 'Order unavailable' : 'Commande indisponible',
+        locale === 'ar' ? 'تحقق من المنتجات والكميات.' : locale === 'en' ? 'Check products and quantities.' : 'Vérifiez les produits et les quantités.',
         'warning',
       );
       return;
@@ -349,9 +351,8 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
       setCustomers((prev) => [customer, ...prev]);
     }
     const orderNumber = generateNextOrderNumber(orders);
-
     const newOrder: Order = {
-      id: `ord-${Date.now()}`,
+      id: `ord-${crypto.randomUUID()}`,
       orderNumber,
       customerId,
       customerName: payload.customerName,
@@ -359,61 +360,75 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
       channel: payload.channel,
       status: 'pending',
       paymentStatus: 'cod',
-      items: [
-        {
-          id: `oi-${Date.now()}`,
-          productId: product.id,
-          variantId: variant.id,
-          title: product.title,
-          variantLabel: variant.label,
-          sku: variant.sku,
-          unitPriceTnd: variant.priceTnd,
-          quantity: payload.quantity,
-        },
-      ],
+      items: lines.map(({ product, variant, quantity }) => ({
+        id: `oi-${crypto.randomUUID()}`,
+        productId: product.id,
+        variantId: variant.id,
+        title: product.title,
+        variantLabel: variant.label,
+        sku: variant.sku,
+        unitPriceTnd: variant.priceTnd,
+        quantity,
+      })),
       shippingFeeTnd: payload.shippingFeeTnd,
       city: payload.city,
       address: payload.address,
       notes: payload.notes,
       createdAt: now,
       updatedAt: now,
-      events: [
-        {
-          id: `ev-${Date.now()}`,
-          timestamp: now,
-          actor: 'Amira Ben Salah',
-          description: `Commande créée manuellement (${t.channel[payload.channel]}).`,
-          type: 'created',
-        },
-      ],
+      events: [{
+        id: `ev-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: 'Amira Ben Salah',
+        description: `Commande créée (${t.channel[payload.channel]}).`,
+        type: 'created',
+      }],
     };
-
     setOrders((prev) => [newOrder, ...prev]);
-    handleAdjustStock(product.id, variant.id, -payload.quantity, 'manual_adjustment');
+    setProducts((prev) => prev.map((product) => ({
+      ...product,
+      variants: product.variants.map((variant) => {
+        const line = lines.find((entry) => entry.product.id === product.id && entry.variant.id === variant.id);
+        return line ? { ...variant, stock: variant.stock - line.quantity } : variant;
+      }),
+    })));
+    setMovements((prev) => [
+      ...lines.map(({ product, variant, quantity }): InventoryMovement => ({
+        id: `mv-${crypto.randomUUID()}`,
+        productId: product.id,
+        productTitle: product.title,
+        variantLabel: variant.label,
+        sku: variant.sku,
+        delta: -quantity,
+        reason: 'sale',
+        note: orderNumber,
+        actor: 'Amira Ben Salah',
+        createdAt: now,
+      })),
+      ...prev,
+    ]);
     notify('Commande créée', `${orderNumber} ajoutée pour ${payload.customerName}.`, 'success');
     setActiveSection('orders');
   };
 
   const handleCreateOrderFromDraft = (draft: ExtractedOrderDraft, channel: OrderChannel) => {
-    const first = draft.items[0];
-    const matchedProduct =
-      products.find((p) =>
-        first ? p.title.toLowerCase().includes(first.productName.toLowerCase()) : false,
-      ) ?? products[0];
-    const matchedVariant = matchedProduct?.variants[0];
-    if (!matchedProduct || !matchedVariant) {
-      notify(locale === 'ar' ? 'لا يوجد منتج متاح' : locale === 'en' ? 'No product available' : 'Aucun produit disponible', undefined, 'warning');
+    const lines = matchDraftLines(products, draft.items);
+    if (!lines?.length) {
+      notify(
+        locale === 'ar' ? 'تعذرت مطابقة الأصناف' : locale === 'en' ? 'Items could not be matched' : 'Articles non reconnus',
+        locale === 'ar' ? 'تحقق من أسماء المنتجات والخيارات والكميات.' : locale === 'en' ? 'Check product names, variants and quantities.' : 'Vérifiez les produits, variantes et quantités.',
+        'warning',
+      );
       return;
     }
     handleCreateOrder({
       customerName: draft.customerName || 'Client extrait',
-      customerPhone: draft.phone || 'À confirmer',
-      city: draft.city || 'Tunis',
-      address: draft.address || draft.city || 'À confirmer',
+      customerPhone: draft.phone || '',
+      city: draft.city || '',
+      address: draft.address || '',
       channel,
-      productId: matchedProduct.id,
-      variantId: matchedVariant.id,
-      quantity: Math.max(1, first?.quantity || 1),
+      ...lines[0],
+      lines,
       shippingFeeTnd: 8,
       notes: draft.notes || 'Commande créée depuis extraction IA.',
     });
