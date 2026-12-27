@@ -308,6 +308,45 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
     setMovements((prev) => [newMv, ...prev]);
   };
 
+  const handleSaveProduct = (product: Product): boolean => {
+    const otherProducts = products.filter((p) => p.id !== product.id);
+    const normalizeSku = (sku: string) => sku.trim().toLowerCase();
+    const variantSkus = product.variants.map((v) => normalizeSku(v.sku));
+    const takenSkus = new Set(otherProducts.flatMap((p) => p.variants.map((v) => normalizeSku(v.sku))));
+    if (!product.title.trim() || !product.sku.trim() || !variantSkus.length ||
+        variantSkus.some((sku) => !sku || takenSkus.has(sku)) ||
+        new Set(variantSkus).size !== variantSkus.length ||
+        otherProducts.some((p) => normalizeSku(p.sku) === normalizeSku(product.sku))) {
+      notify(locale === 'ar' ? 'تحقق من رموز المنتجات' : locale === 'en' ? 'Check product SKUs' : 'Vérifiez les SKU',
+        locale === 'ar' ? 'يجب أن تكون الرموز فريدة.' : locale === 'en' ? 'SKUs must be unique.' : 'Les SKU doivent être uniques.', 'warning');
+      return false;
+    }
+    const previous = products.find((p) => p.id === product.id);
+    const newVariants = product.variants.filter((v) => !previous?.variants.some((old) => old.id === v.id) && v.stock > 0);
+    if (newVariants.length) {
+      const now = new Date().toISOString();
+      setMovements((prev) => [...newVariants.map((v): InventoryMovement => ({
+        id: `mv-${crypto.randomUUID()}`, productId: product.id, productTitle: product.title,
+        variantLabel: v.label, sku: v.sku, delta: v.stock, reason: 'restock',
+        note: 'Stock initial', actor: 'Amira Ben Salah', createdAt: now,
+      })), ...prev]);
+    }
+    setProducts((prev) => prev.some((p) => p.id === product.id)
+      ? prev.map((p) => p.id === product.id ? product : p) : [product, ...prev]);
+    notify(locale === 'ar' ? 'تم حفظ المنتج' : locale === 'en' ? 'Product saved' : 'Produit enregistré', undefined, 'success');
+    return true;
+  };
+
+  const handleDeleteProduct = (id: string) => {
+    if (orders.some((order) => order.items.some((item) => item.productId === id)) ||
+        movements.some((movement) => movement.productId === id)) {
+      notify(locale === 'ar' ? 'أرشف المنتج للاحتفاظ بسجله' : locale === 'en' ? 'Archive this product to preserve its history' : 'Archivez ce produit pour conserver son historique', undefined, 'warning');
+      return;
+    }
+    setProducts((prev) => prev.filter((p) => p.id !== id));
+    notify(locale === 'ar' ? 'تم حذف المنتج' : locale === 'en' ? 'Product deleted' : 'Produit supprimé', undefined, 'success');
+  };
+
   const handleCreateOrder = (payload: {
     customerName: string;
     customerPhone: string;
@@ -550,6 +589,8 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
                 locale={locale}
                 t={t}
                 onAdjustStock={handleAdjustStock}
+                onSaveProduct={handleSaveProduct}
+                onDeleteProduct={handleDeleteProduct}
               />
             )}
 
