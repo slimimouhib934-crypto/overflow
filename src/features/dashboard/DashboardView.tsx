@@ -177,7 +177,7 @@ export function DashboardView({
         </SurfaceCard>
       )}
 
-      {/* Main Analytics Grid */
+      {/* Main Analytics Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
         <RevealBlock delay={0.1} className="lg:col-span-2 flex">
           <SurfaceCard className="p-5 sm:p-6 flex flex-col w-full">
