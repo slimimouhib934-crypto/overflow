@@ -20,6 +20,7 @@ import { TRANSLATIONS } from './lib/i18n';
 import { AuthGate } from './components/auth/AuthGate';
 import { supabase } from './lib/supabase';
 import { generateNextOrderNumber, getLowStockVariants } from './lib/domain';
+import { findCustomerByPhone, isAvailableQuantity } from './lib/orderCreation';
 import {
   SEED_AUTOMATIONS,
   SEED_CONVERSATIONS,
@@ -319,16 +320,40 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
     shippingFeeTnd: number;
     notes: string;
   }) => {
-    const product = products.find((p) => p.id === payload.productId) ?? products[0];
-    const variant =
-      product.variants.find((v) => v.id === payload.variantId) ?? product.variants[0];
+    const product = products.find((p) => p.id === payload.productId);
+    const variant = product?.variants.find((v) => v.id === payload.variantId);
+    if (!product || !product.isActive || !variant || !isAvailableQuantity(payload.quantity, variant.stock)) {
+      notify(
+        locale === 'ar' ? 'المخزون غير كافٍ' : locale === 'en' ? 'Stock unavailable' : 'Stock indisponible',
+        locale === 'ar' ? 'تحقق من المنتج والكمية.' : locale === 'en' ? 'Check the product and quantity.' : 'Vérifiez le produit et la quantité.',
+        'warning',
+      );
+      return;
+    }
     const now = new Date().toISOString();
+    const existingCustomer = findCustomerByPhone(customers, payload.customerPhone);
+    const customerId = existingCustomer?.id ?? `cust-manual-${crypto.randomUUID()}`;
+    if (!existingCustomer) {
+      const customer: Customer = {
+        id: customerId,
+        fullName: payload.customerName.trim(),
+        email: '',
+        phone: payload.customerPhone.trim(),
+        city: payload.city.trim(),
+        address: payload.address.trim(),
+        preferredChannel: payload.channel,
+        segment: 'new',
+        notes: '',
+        joinedAt: now,
+      };
+      setCustomers((prev) => [customer, ...prev]);
+    }
     const orderNumber = generateNextOrderNumber(orders);
 
     const newOrder: Order = {
       id: `ord-${Date.now()}`,
       orderNumber,
-      customerId: `cust-manual-${Date.now()}`,
+      customerId,
       customerName: payload.customerName,
       customerPhone: payload.customerPhone,
       channel: payload.channel,
@@ -375,7 +400,11 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
       products.find((p) =>
         first ? p.title.toLowerCase().includes(first.productName.toLowerCase()) : false,
       ) ?? products[0];
-    const matchedVariant = matchedProduct.variants[0];
+    const matchedVariant = matchedProduct?.variants[0];
+    if (!matchedProduct || !matchedVariant) {
+      notify(locale === 'ar' ? 'لا يوجد منتج متاح' : locale === 'en' ? 'No product available' : 'Aucun produit disponible', undefined, 'warning');
+      return;
+    }
     handleCreateOrder({
       customerName: draft.customerName || 'Client extrait',
       customerPhone: draft.phone || 'À confirmer',
