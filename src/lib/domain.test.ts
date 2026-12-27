@@ -129,3 +129,24 @@ test('formats currencies without throwing', () => {
   assert.ok(formatMoney(100, 'TND', 'fr').includes('TND'));
   assert.ok(formatMoney(100, 'EUR', 'fr').includes('€'));
 });
+
+import { findCustomerByPhone, isAvailableQuantity } from './orderCreation';
+
+
+test('matches customers by normalized phone and rejects empty numbers', () => {
+  const customer = {
+    id: 'c1', fullName: 'Test', email: '', phone: '+216 22 410 512',
+    city: 'Tunis', address: '', preferredChannel: 'manual' as const,
+    segment: 'new' as const, notes: '', joinedAt: '2026-12-20T00:00:00Z',
+  };
+  assert.equal(findCustomerByPhone([customer], '21622410512')?.id, 'c1');
+  assert.equal(findCustomerByPhone([customer], ''), undefined);
+});
+
+test('requires a positive whole quantity within stock', () => {
+  assert.equal(isAvailableQuantity(2, 2), true);
+  assert.equal(isAvailableQuantity(3, 2), false);
+  assert.equal(isAvailableQuantity(0, 2), false);
+  assert.equal(isAvailableQuantity(1.5, 2), false);
+  assert.equal(isAvailableQuantity(-1, 2), false);
+});
