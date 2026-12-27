@@ -64,18 +64,18 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
   const [currency, setCurrency] = useState<Currency>(() => loadSaved<Currency>('currency', 'TND', userId));
   const [theme, setTheme] = useState<Theme>(() => loadSaved<Theme>('theme', 'light', userId));
 
-  const [orders, setOrders] = useState<Order[]>(() => loadSaved<Order[]>('orders', SEED_ORDERS, userId));
+  const [orders, setOrders] = useState<Order[]>(() => loadSaved<Order[]>('orders', [], userId));
   const [customers, setCustomers] = useState<Customer[]>(() =>
-    loadSaved<Customer[]>('customers', SEED_CUSTOMERS, userId),
+    loadSaved<Customer[]>('customers', [], userId),
   );
   const [products, setProducts] = useState<Product[]>(() =>
-    loadSaved<Product[]>('products', SEED_PRODUCTS, userId),
+    loadSaved<Product[]>('products', [], userId),
   );
   const [movements, setMovements] = useState<InventoryMovement[]>(() =>
-    loadSaved<InventoryMovement[]>('movements', SEED_MOVEMENTS, userId),
+    loadSaved<InventoryMovement[]>('movements', [], userId),
   );
   const [conversations, setConversations] = useState<Conversation[]>(() =>
-    loadSaved<Conversation[]>('conversations', SEED_CONVERSATIONS, userId),
+    loadSaved<Conversation[]>('conversations', [], userId),
   );
   const [automations, setAutomations] = useState<AutomationRule[]>(() =>
     loadSaved<AutomationRule[]>('automations', SEED_AUTOMATIONS, userId),
