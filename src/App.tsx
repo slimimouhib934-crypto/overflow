@@ -21,6 +21,7 @@ import { AuthGate } from './components/auth/AuthGate';
 import { supabase } from './lib/supabase';
 import { generateNextOrderNumber, getLowStockVariants } from './lib/domain';
 import { parseWorkspaceBackup } from './lib/workspaceBackup';
+import { createLatestSaveQueue } from './lib/saveQueue';
 import { findCustomerByPhone, resolveOrderLines, matchDraftLines, type RequestedLine } from './lib/orderCreation';
 import {
   SEED_AUTOMATIONS,
@@ -85,6 +86,7 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [saveQueue] = useState(createLatestSaveQueue);
   const [cloudReady, setCloudReady] = useState(false);
   const [syncState, setSyncState] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
   const [syncAttempt, setSyncAttempt] = useState(0);
@@ -162,21 +164,24 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
     const timer = window.setTimeout(async () => {
       setSyncState('saving');
       try {
-        const { error } = await supabase
-          .from('workspace_snapshots')
-          .upsert({
-            organization_id: organizationId,
-            user_id: userId,
-            payload,
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'organization_id,user_id' });
-        if (active) setSyncState(error ? 'error' : 'saved');
+        await saveQueue(async () => {
+          const { error } = await supabase
+            .from('workspace_snapshots')
+            .upsert({
+              organization_id: organizationId,
+              user_id: userId,
+              payload,
+              updated_at: new Date().toISOString(),
+            }, { onConflict: 'organization_id,user_id' });
+          if (error) throw error;
+        });
+        if (active) setSyncState('saved');
       } catch {
         if (active) setSyncState('error');
       }
     }, 900);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [cloudReady, organizationId, userId, locale, currency, theme, orders, customers, products, movements, conversations, automations, syncAttempt]);
+  }, [cloudReady, organizationId, userId, locale, currency, theme, orders, customers, products, movements, conversations, automations, syncAttempt, saveQueue]);
 
   useEffect(() => {
     const retry = () => {
