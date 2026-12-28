@@ -13,6 +13,7 @@ export function SettingsView({
   stores,
   t,
   onResetDemoData,
+  onExportWorkspace,
 }: {
   locale: Locale;
   onLocaleChange: (l: Locale) => void;
@@ -23,6 +24,7 @@ export function SettingsView({
   stores: StoreLocation[];
   t: Translations;
   onResetDemoData: () => void;
+  onExportWorkspace: () => void;
 }) {
   return (
     <div className="flex flex-col gap-6 max-w-4xl">
@@ -98,13 +100,27 @@ export function SettingsView({
       <SurfaceCard className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+            {locale === 'ar' ? 'تصدير بيانات مساحة العمل' : locale === 'en' ? 'Export workspace data' : 'Exporter les données de travail'}
+          </h2>
+          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+            {locale === 'ar' ? 'تنزيل نسخة JSON من البيانات الحالية.' : locale === 'en' ? 'Download a JSON copy of the current data.' : 'Télécharger une copie JSON des données actuelles.'}
+          </p>
+        </div>
+        <Button variant="secondary" size="sm" onClick={onExportWorkspace}>
+          {locale === 'ar' ? 'تنزيل' : locale === 'en' ? 'Download' : 'Télécharger'}
+        </Button>
+      </SurfaceCard>
+
+      <SurfaceCard className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
             Réinitialiser l’espace de démonstration
           </h2>
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
             Restaure les commandes, clients, stocks et conversations d’exemple.
           </p>
         </div>
-        <Button variant="secondary" size="sm" onClick={onResetDemoData}>
+        <Button variant="secondary" size="sm" onClick={() => { if (window.confirm(locale === 'ar' ? 'سيتم استبدال البيانات الحالية ببيانات العرض. هل تتابع؟' : locale === 'en' ? 'Replace current data with demo data?' : 'Remplacer les données actuelles par les données de démonstration ?')) onResetDemoData(); }}>
           Restaurer les données démo
         </Button>
       </SurfaceCard>
