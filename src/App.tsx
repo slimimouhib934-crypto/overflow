@@ -20,6 +20,7 @@ import { TRANSLATIONS } from './lib/i18n';
 import { AuthGate } from './components/auth/AuthGate';
 import { supabase } from './lib/supabase';
 import { generateNextOrderNumber, getLowStockVariants } from './lib/domain';
+import { parseWorkspaceBackup } from './lib/workspaceBackup';
 import { findCustomerByPhone, resolveOrderLines, matchDraftLines, type RequestedLine } from './lib/orderCreation';
 import {
   SEED_AUTOMATIONS,
@@ -543,6 +544,32 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
     );
   };
 
+  const handleImportWorkspace = async (file: File) => {
+    try {
+      if (file.size > 10 * 1024 * 1024) throw new Error('Backup too large');
+      const backup = parseWorkspaceBackup(await file.text());
+      const message = locale === 'ar'
+        ? `ستُستبدل البيانات الحالية بـ ${backup.orders.length} طلب و${backup.customers.length} عميل و${backup.products.length} منتج. هل تتابع؟`
+        : locale === 'en'
+          ? `Replace current data with ${backup.orders.length} orders, ${backup.customers.length} customers and ${backup.products.length} products?`
+          : `Remplacer les données actuelles par ${backup.orders.length} commandes, ${backup.customers.length} clients et ${backup.products.length} produits ?`;
+      if (!window.confirm(message)) return;
+      setLocale(backup.locale);
+      setCurrency(backup.currency);
+      setTheme(backup.theme);
+      setOrders(backup.orders);
+      setCustomers(backup.customers);
+      setProducts(backup.products);
+      setMovements(backup.movements);
+      setConversations(backup.conversations);
+      setAutomations(backup.automations);
+      setSelectedOrderId(null);
+      notify(locale === 'ar' ? 'تمت استعادة البيانات' : locale === 'en' ? 'Workspace restored' : 'Sauvegarde restaurée', undefined, 'success');
+    } catch {
+      notify(locale === 'ar' ? 'ملف النسخة غير صالح أو حجمه كبير' : locale === 'en' ? 'Invalid or oversized backup file' : 'Sauvegarde invalide ou trop volumineuse', undefined, 'danger');
+    }
+  };
+
   const handleExportWorkspace = () => {
     const payload = { version: 1, exportedAt: new Date().toISOString(), locale, currency, theme, orders, customers, products, movements, conversations, automations };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -738,6 +765,7 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
                 t={t}
                 onResetDemoData={handleResetDemo}
                 onExportWorkspace={handleExportWorkspace}
+                onImportWorkspace={handleImportWorkspace}
               />
             )}
           </PageTransition>
