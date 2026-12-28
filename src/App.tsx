@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import type {
   AutomationRule,
@@ -22,6 +22,8 @@ import { supabase } from './lib/supabase';
 import { generateNextOrderNumber, getLowStockVariants } from './lib/domain';
 import { parseWorkspaceBackup } from './lib/workspaceBackup';
 import { createLatestSaveQueue } from './lib/saveQueue';
+import { saveWorkspaceTables } from './lib/workspaceTables';
+import type { WorkspaceRecords } from './lib/workspaceProjection';
 import { findCustomerByPhone, resolveOrderLines, matchDraftLines, type RequestedLine } from './lib/orderCreation';
 import {
   SEED_AUTOMATIONS,
@@ -87,6 +89,7 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [saveQueue] = useState(createLatestSaveQueue);
+  const lastTables = useRef<WorkspaceRecords | null>(null);
   const [cloudReady, setCloudReady] = useState(false);
   const [syncState, setSyncState] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
   const [syncAttempt, setSyncAttempt] = useState(0);
@@ -120,6 +123,7 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
   useEffect(() => {
     let active = true;
     setCloudReady(false);
+    lastTables.current = null;
     setSyncState('loading');
     const loadCloudWorkspace = async () => {
       const { data, error } = await supabase
@@ -138,6 +142,13 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
 
       const payload = data?.payload as Record<string, unknown> | null;
       if (payload) {
+        lastTables.current = {
+          orders: Array.isArray(payload.orders) ? payload.orders as Order[] : [],
+          customers: Array.isArray(payload.customers) ? payload.customers as Customer[] : [],
+          products: Array.isArray(payload.products) ? payload.products as Product[] : [],
+          movements: Array.isArray(payload.movements) ? payload.movements as InventoryMovement[] : [],
+          conversations: Array.isArray(payload.conversations) ? payload.conversations as Conversation[] : [],
+        };
         if (payload.locale === 'fr' || payload.locale === 'en' || payload.locale === 'ar') setLocale(payload.locale);
         if (payload.currency === 'TND' || payload.currency === 'EUR' || payload.currency === 'USD' || payload.currency === 'MAD') setCurrency(payload.currency);
         if (payload.theme === 'light' || payload.theme === 'dark') setTheme(payload.theme);
@@ -174,6 +185,8 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
               updated_at: new Date().toISOString(),
             }, { onConflict: 'organization_id,user_id' });
           if (error) throw error;
+          await saveWorkspaceTables(payload, lastTables.current, organizationId, storeId);
+          lastTables.current = payload;
         });
         if (active) setSyncState('saved');
       } catch {
@@ -181,7 +194,7 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
       }
     }, 900);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [cloudReady, organizationId, userId, locale, currency, theme, orders, customers, products, movements, conversations, automations, syncAttempt, saveQueue]);
+  }, [cloudReady, organizationId, userId, locale, currency, theme, orders, customers, products, movements, conversations, automations, syncAttempt, saveQueue, storeId]);
 
   useEffect(() => {
     const retry = () => {
