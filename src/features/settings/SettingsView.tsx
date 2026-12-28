@@ -14,6 +14,7 @@ export function SettingsView({
   t,
   onResetDemoData,
   onExportWorkspace,
+  onImportWorkspace,
 }: {
   locale: Locale;
   onLocaleChange: (l: Locale) => void;
@@ -25,6 +26,7 @@ export function SettingsView({
   t: Translations;
   onResetDemoData: () => void;
   onExportWorkspace: () => void;
+  onImportWorkspace: (file: File) => Promise<void>;
 }) {
   return (
     <div className="flex flex-col gap-6 max-w-4xl">
@@ -109,6 +111,25 @@ export function SettingsView({
         <Button variant="secondary" size="sm" onClick={onExportWorkspace}>
           {locale === 'ar' ? 'تنزيل' : locale === 'en' ? 'Download' : 'Télécharger'}
         </Button>
+      </SurfaceCard>
+
+      <SurfaceCard className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+            {locale === 'ar' ? 'استعادة نسخة البيانات' : locale === 'en' ? 'Restore workspace backup' : 'Restaurer une sauvegarde'}
+          </h2>
+          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+            {locale === 'ar' ? 'اختر ملف JSON تم تصديره من OrderFlow.' : locale === 'en' ? 'Choose a JSON file exported from OrderFlow.' : 'Choisissez un fichier JSON exporté depuis OrderFlow.'}
+          </p>
+        </div>
+        <label className="cursor-pointer rounded-lg border border-[var(--border-hairline)] px-3 py-2 text-sm">
+          {locale === 'ar' ? 'اختيار ملف' : locale === 'en' ? 'Choose file' : 'Choisir un fichier'}
+          <input type="file" accept=".json,application/json" className="sr-only" onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) void onImportWorkspace(file);
+          }} />
+        </label>
       </SurfaceCard>
 
       <SurfaceCard className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
