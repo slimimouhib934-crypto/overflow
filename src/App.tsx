@@ -543,6 +543,17 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
     );
   };
 
+  const handleExportWorkspace = () => {
+    const payload = { version: 1, exportedAt: new Date().toISOString(), locale, currency, theme, orders, customers, products, movements, conversations, automations };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `orderflow-workspace-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const handleResetDemo = () => {
     localStorage.removeItem(`${STORAGE_KEY}:${userId}`);
     setOrders(SEED_ORDERS);
@@ -726,6 +737,7 @@ function OrderFlowWorkspace({ userId, organizationId, storeId }: { userId: strin
                 stores={SEED_STORES}
                 t={t}
                 onResetDemoData={handleResetDemo}
+                onExportWorkspace={handleExportWorkspace}
               />
             )}
           </PageTransition>
