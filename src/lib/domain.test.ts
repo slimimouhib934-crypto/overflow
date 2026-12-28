@@ -174,3 +174,17 @@ test('weekly revenue uses actual non-cancelled orders and UTC week boundaries', 
   assert.equal(weeks[4].revenueTnd, 248);
   assert.equal(weeks.reduce((sum, week) => sum + week.orders, 0), 2);
 });
+
+import { parseWorkspaceBackup } from './workspaceBackup';
+
+test('accepts versioned workspace backups and rejects malformed records', () => {
+  const backup = {
+    version: 1, exportedAt: '2026-12-27T00:00:00Z', locale: 'ar', currency: 'TND', theme: 'light',
+    orders: [], customers: [], products: [], movements: [], conversations: [], automations: [],
+  };
+  assert.equal(parseWorkspaceBackup(JSON.stringify(backup)).locale, 'ar');
+  assert.throws(() => parseWorkspaceBackup('{'));
+  assert.throws(() => parseWorkspaceBackup(JSON.stringify({ ...backup, version: 2 })));
+  assert.throws(() => parseWorkspaceBackup(JSON.stringify({ ...backup, orders: [{ id: 'bad' }] })));
+  assert.throws(() => parseWorkspaceBackup(JSON.stringify({ ...backup, products: [null] })));
+});
