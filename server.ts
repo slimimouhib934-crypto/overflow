@@ -219,7 +219,7 @@ app.get('/api/integrations/instagram/status', requireWorkspaceAuth, (req: Reques
   res.json(instagramService.getStatus(orgId, storeId));
 });
 
-app.post('/api/integrations/instagram/initiate', (req: Request, res: Response) => {
+app.post('/api/integrations/instagram/initiate', requireWorkspaceAuth, (req: Request, res: Response) => {
   if (req.headers.origin && !isAllowedOrigin(req)) {
     return res.status(403).json({ error: 'forbidden_origin', message: 'Origine non autorisée.' });
   }
